@@ -1,4 +1,9 @@
 import { ClassRepLayout, NetClassRegistry, PropMeta } from './ClassRepLayout';
+import {
+    LinkArrayReplicator,
+    SimpleArrayReplicator,
+    StructArrayReplicator,
+} from './containers/ArrayReplicators';
 import { globalTypeRegistry, TypeRegistry } from './TypeRegistry';
 import {
     ApplyContext,
@@ -41,6 +46,36 @@ export function createPropertyReplicator(
     }
 
     if (propMeta?.container !== undefined) {
+        if (propMeta.container === ContainerKind.Array) {
+            if (!Array.isArray(value)) {
+                throw new Error(
+                    `Property "${propMeta.name}" declared ContainerKind.Array but value is not an Array`
+                );
+            }
+            if (!propMeta.elementType) {
+                throw new Error(`Property "${propMeta.name}" declared ContainerKind.Array without elementType`);
+            }
+            if (isSimpleElementType(propMeta.elementType)) {
+                return new SimpleArrayReplicator(value, propMeta.precision);
+            }
+            return new StructArrayReplicator(value, propMeta.elementType as Constructor, registry);
+        }
+        if (propMeta.container === ContainerKind.LinkArray) {
+            if (!Array.isArray(value)) {
+                throw new Error(
+                    `Property "${propMeta.name}" declared ContainerKind.LinkArray but value is not an Array`
+                );
+            }
+            if (!propMeta.elementType) {
+                throw new Error(
+                    `Property "${propMeta.name}" declared ContainerKind.LinkArray without elementType`
+                );
+            }
+            if (isSimpleElementType(propMeta.elementType)) {
+                return new SimpleArrayReplicator(value, propMeta.precision);
+            }
+            return new LinkArrayReplicator(value, propMeta.elementType as Constructor, registry);
+        }
         const builder = containerBuilders.get(propMeta.container);
         if (!builder) {
             throw new Error(`No container replicator registered for ContainerKind.${propMeta.container}`);

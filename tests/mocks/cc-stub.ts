@@ -117,8 +117,35 @@ export class Vec3 {
         return Math.hypot(this.x, this.y, this.z);
     }
 
+    public normalize(): this {
+        const len = this.length();
+        if (len > 1e-12) {
+            this.x /= len;
+            this.y /= len;
+            this.z /= len;
+        }
+        return this;
+    }
+
+    public multiplyScalar(scalar: number): this {
+        this.x *= scalar;
+        this.y *= scalar;
+        this.z *= scalar;
+        return this;
+    }
+
     public toString(): string {
         return `(${this.x}, ${this.y}, ${this.z})`;
+    }
+}
+
+export class Size {
+    public width: number;
+    public height: number;
+
+    constructor(width = 0, height = 0) {
+        this.width = width;
+        this.height = height;
     }
 }
 
@@ -269,6 +296,136 @@ export class Button extends Component {
     };
 }
 
+export class Animation extends Component {
+    public currentClip: string | null = null;
+    public readonly playedClips: string[] = [];
+
+    public play(name?: string): void {
+        if (name) {
+            this.currentClip = name;
+            this.playedClips.push(name);
+        }
+    }
+
+    public crossFade(name: string, _duration?: number): void {
+        this.currentClip = name;
+        this.playedClips.push(name);
+    }
+
+    public stop(): void {
+        this.currentClip = null;
+    }
+
+    public getState(name: string): { name: string; isPlaying: boolean } | null {
+        if (!name) return null;
+        return { name, isPlaying: this.currentClip === name };
+    }
+}
+
+export class UITransform extends Component {
+    public contentSize: Size = new Size(0, 0);
+
+    public setContentSize(sizeOrW: Size | number, h?: number): void {
+        if (sizeOrW instanceof Size) {
+            this.contentSize = new Size(sizeOrW.width, sizeOrW.height);
+        } else {
+            this.contentSize = new Size(sizeOrW, h ?? sizeOrW);
+        }
+    }
+}
+
+export class UIOpacity extends Component {
+    public opacity: number = 255;
+}
+
+export function Enum<T extends Record<string, any>>(enumObj: T): T {
+    return enumObj;
+}
+
+export class EventTouch {
+    private readonly _uiLocation: Vec2;
+
+    constructor(x = 0, y = 0) {
+        this._uiLocation = new Vec2(x, y);
+    }
+
+    public getUILocation(): Vec2 {
+        return this._uiLocation.clone();
+    }
+
+    public getLocation(): Vec2 {
+        return this._uiLocation.clone();
+    }
+}
+
+export enum KeyCode {
+    SPACE = 32,
+    ARROW_LEFT = 37,
+    ARROW_UP = 38,
+    ARROW_RIGHT = 39,
+    ARROW_DOWN = 40,
+    KEY_A = 65,
+    KEY_D = 68,
+    KEY_J = 74,
+    KEY_K = 75,
+    KEY_S = 83,
+    KEY_W = 87,
+}
+
+export class EventKeyboard {
+    public readonly keyCode: KeyCode;
+
+    constructor(keyCode: KeyCode) {
+        this.keyCode = keyCode;
+    }
+}
+
+export class Input {
+    public static readonly EventType = {
+        TOUCH_START: 'touch-start',
+        TOUCH_MOVE: 'touch-move',
+        TOUCH_END: 'touch-end',
+        TOUCH_CANCEL: 'touch-cancel',
+        KEY_DOWN: 'key-down',
+        KEY_UP: 'key-up',
+    };
+
+    private _listeners = new Map<string, Array<{ cb: Function; target?: any }>>();
+
+    public on(type: string, callback: Function, target?: any): void {
+        let list = this._listeners.get(type);
+        if (!list) {
+            list = [];
+            this._listeners.set(type, list);
+        }
+        list.push({ cb: callback, target });
+    }
+
+    public off(type: string, callback?: Function, target?: any): void {
+        if (!callback) {
+            this._listeners.delete(type);
+            return;
+        }
+        const list = this._listeners.get(type);
+        if (!list) return;
+        for (let i = list.length - 1; i >= 0; i--) {
+            if (list[i].cb === callback && (target === undefined || list[i].target === target)) {
+                list.splice(i, 1);
+            }
+        }
+    }
+
+    public emit(type: string, ...args: any[]): void {
+        const list = this._listeners.get(type);
+        if (!list) return;
+        for (const entry of [...list]) {
+            entry.cb.apply(entry.target, args);
+        }
+    }
+}
+
+export const input = new Input();
+
 export class Node {
     public name: string;
     public uuid: string = allocUuid();
@@ -334,6 +491,13 @@ export class Node {
 
     public set position(v: Vec3) {
         this._position.set(v);
+    }
+
+    public getPosition(out?: Vec3): Vec3 {
+        if (out) {
+            return out.set(this._position);
+        }
+        return this._position.clone();
     }
 
     public setPosition(x: number | Vec3, y?: number, z?: number): void {

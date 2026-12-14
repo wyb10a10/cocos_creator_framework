@@ -22,11 +22,13 @@
     "assets/Script/sync/movement/**/*.ts",
     "assets/Script/sync/cocos/**/*.ts",
     "assets/Script/sync/components/**/*.ts",
+    "assets/Script/sync/input/**/*.ts",
     "assets/Script/sync/SyncUtil.ts",
     "assets/Script/sync/ReplicatorFactory.ts",
     "assets/Script/sync/ReplicateMark.ts",
     "assets/Script/example/sync/SyncCube.ts",
     "assets/Script/example/sync/SyncUI.ts",
+    "assets/Script/example/archero/**/*.ts",
     "tests/**/*.ts"
   ]
 }

@@ -263,6 +263,12 @@ export class Component {
     }
 }
 
+export class Button extends Component {
+    public static readonly EventType = {
+        CLICK: 'click',
+    };
+}
+
 export class Node {
     public name: string;
     public uuid: string = allocUuid();
@@ -415,13 +421,17 @@ export class Node {
         }
     }
 
-    public setParent(parent: Node | null, _keepWorldTransform?: boolean): void {
+    public setParent(parent: Node | null, keepWorldTransform?: boolean): void {
         if (this._parent === parent) return;
+        const savedWorldPos = keepWorldTransform ? this.worldPosition : null;
         if (this._parent) {
             this._parent.removeChild(this);
         }
         if (parent) {
             parent.addChild(this);
+        }
+        if (savedWorldPos) {
+            this.setWorldPosition(savedWorldPos);
         }
     }
 
@@ -470,8 +480,45 @@ export class Node {
         return result;
     }
 
+    public get components(): readonly Component[] {
+        return this._components;
+    }
+
     public getAllComponents(): readonly Component[] {
         return this._components;
+    }
+
+    private _listeners = new Map<string, Array<{ cb: Function; target?: any }>>();
+
+    public on(type: string, callback: Function, target?: any): void {
+        let list = this._listeners.get(type);
+        if (!list) {
+            list = [];
+            this._listeners.set(type, list);
+        }
+        list.push({ cb: callback, target });
+    }
+
+    public off(type: string, callback?: Function, target?: any): void {
+        if (!callback) {
+            this._listeners.delete(type);
+            return;
+        }
+        const list = this._listeners.get(type);
+        if (!list) return;
+        for (let i = list.length - 1; i >= 0; i--) {
+            if (list[i].cb === callback && (target === undefined || list[i].target === target)) {
+                list.splice(i, 1);
+            }
+        }
+    }
+
+    public emit(type: string, ...args: any[]): void {
+        const list = this._listeners.get(type);
+        if (!list) return;
+        for (const entry of [...list]) {
+            entry.cb.apply(entry.target, args);
+        }
     }
 
     public destroy(): boolean {
@@ -558,7 +605,11 @@ export const resources = {
         maybeCb?: (err: Error | null, asset: T) => void
     ): void {
         const cb: ((err: Error | null, asset: T) => void) | undefined =
-            typeof typeOrCb === 'function' ? typeOrCb : maybeCb;
+            typeof maybeCb === 'function'
+                ? maybeCb
+                : typeof typeOrCb === 'function'
+                  ? typeOrCb
+                  : undefined;
         const asset = this._registry.get(path);
         queueMicrotask(() => {
             if (!cb) return;
@@ -578,25 +629,53 @@ export const CCBoolean = Boolean;
 
 const ccClassRegistry = new Map<string, Function>();
 
+function ccclassDecorator<T extends Function>(target: T): T;
+function ccclassDecorator(name?: string): <T extends Function>(target: T) => T;
+function ccclassDecorator(nameOrTarget?: string | Function): any {
+    if (typeof nameOrTarget === 'function') {
+        const name = nameOrTarget.name;
+        if (name) {
+            ccClassRegistry.set(name, nameOrTarget);
+            Object.defineProperty(nameOrTarget, '__ccclassName__', {
+                value: name,
+                configurable: true,
+                enumerable: false,
+            });
+        }
+        return nameOrTarget;
+    }
+    return function <T extends Function>(target: T): T {
+        const name = nameOrTarget || target.name;
+        if (name) {
+            ccClassRegistry.set(name, target);
+            Object.defineProperty(target, '__ccclassName__', {
+                value: name,
+                configurable: true,
+                enumerable: false,
+            });
+        }
+        return target;
+    };
+}
+
+function propertyDecorator(target: any, propertyKey: string | symbol, descriptor?: any): void;
+function propertyDecorator(options?: any): (target: any, propertyKey?: string | symbol, descriptor?: any) => void;
+function propertyDecorator(
+    targetOrOptions?: any,
+    propertyKey?: string | symbol,
+    _descriptor?: any
+): any {
+    if (propertyKey !== undefined) {
+        return;
+    }
+    return function (_target: any, _key?: string | symbol, _desc?: any): void {
+        // No-op in headless stub; preserves both 2-arg tsc and 3-arg Babel invocation.
+    };
+}
+
 export const _decorator = {
-    ccclass(name?: string) {
-        return function <T extends Function>(target: T): T {
-            if (name) {
-                ccClassRegistry.set(name, target);
-                Object.defineProperty(target, '__ccclassName__', {
-                    value: name,
-                    configurable: true,
-                    enumerable: false,
-                });
-            }
-            return target;
-        };
-    },
-    property(_options?: any) {
-        return function (_target: any, _propertyKey?: string | symbol, _descriptor?: any): void {
-            // No-op in headless stub; preserves both 2-arg tsc and 3-arg Babel invocation.
-        };
-    },
+    ccclass: ccclassDecorator,
+    property: propertyDecorator,
 };
 
 export function getRegisteredCCClass(name: string): Function | undefined {

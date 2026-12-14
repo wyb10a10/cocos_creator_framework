@@ -20,6 +20,12 @@
     "assets/Script/sync/core/**/*.ts",
     "assets/Script/sync/driver/**/*.ts",
     "assets/Script/sync/cocos/**/*.ts",
+    "assets/Script/sync/components/**/*.ts",
+    "assets/Script/sync/SyncUtil.ts",
+    "assets/Script/sync/ReplicatorFactory.ts",
+    "assets/Script/sync/ReplicateMark.ts",
+    "assets/Script/example/sync/SyncCube.ts",
+    "assets/Script/example/sync/SyncUI.ts",
     "tests/**/*.ts"
   ]
 }

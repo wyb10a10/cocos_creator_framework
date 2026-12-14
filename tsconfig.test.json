@@ -19,6 +19,7 @@
   "include": [
     "assets/Script/sync/core/**/*.ts",
     "assets/Script/sync/driver/**/*.ts",
+    "assets/Script/sync/movement/**/*.ts",
     "assets/Script/sync/cocos/**/*.ts",
     "assets/Script/sync/components/**/*.ts",
     "assets/Script/sync/SyncUtil.ts",

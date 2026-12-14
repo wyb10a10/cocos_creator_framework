@@ -456,8 +456,14 @@ function sweepAgainstExpandedAabb(
         return { t: tEnter, nx, nz, snapX, snapZ };
     }
 
-    // Starting inside or flush against a face: only collide if actually moving into the box
+    // Starting inside expanded Minkowski box: only collide if moving deeper toward the core obstacle!
+    // If shooting outward/away from an adjacent wall while muzzle is inside the inflated margin, allow clean exit.
     if (tExit <= EPS) {
+        return null;
+    }
+    const centerX = (minX + maxX) * 0.5;
+    const centerZ = (minZ + maxZ) * 0.5;
+    if ((centerX - ox) * dx + (centerZ - oz) * dz <= 0) {
         return null;
     }
 
@@ -681,9 +687,25 @@ export function hasLineOfSight(
     const ex = sanitizeFinite(x2);
     const ez = sanitizeFinite(z2);
     const pad = Math.max(0, sanitizeFinite(padding));
+    const { bounds, obstacles } = arena;
+    const minBx = bounds.minX + pad;
+    const maxBx = bounds.maxX - pad;
+    const minBz = bounds.minZ + pad;
+    const maxBz = bounds.maxZ - pad;
+    if (
+        sx < minBx ||
+        sx > maxBx ||
+        sz < minBz ||
+        sz > maxBz ||
+        ex < minBx ||
+        ex > maxBx ||
+        ez < minBz ||
+        ez > maxBz
+    ) {
+        return false;
+    }
     const dx = ex - sx;
     const dz = ez - sz;
-    const { obstacles } = arena;
 
     for (let i = 0; i < obstacles.length; i++) {
         const obs = obstacles[i];

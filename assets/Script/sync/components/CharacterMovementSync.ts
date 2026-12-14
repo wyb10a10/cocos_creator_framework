@@ -165,6 +165,8 @@ export class CharacterMovementSync extends NetBehavior {
     private _lastSentAimYaw: number = 0;
     private _lastSentFlags: number = MoveInputFlags.None;
     private _idleSyncRemaining: number = 0;
+    private _lastActiveSeq: number = 0;
+    private _serverIdleTimeoutSec: number = 0;
 
     // Authority AI / server-autonomous drive
     private _aiAccumSec: number = 0;
@@ -477,14 +479,31 @@ export class CharacterMovementSync extends NetBehavior {
             const didStep = res.stepsExecuted > 0 || res.autonomousStepsExecuted > 0;
             state = res.state;
 
-            if (!didStep && !force && state.moveMode !== MoveMode.Idle) {
-                // Moving client's next input packet hasn't arrived on this server tick due to jitter:
-                // do NOT emit a fake stationary snapshot with advanced timestamp (which causes
-                // remote SnapshotInterpolator to slam on the brakes and then lunge 2x!).
-                return;
+            if (didStep) {
+                this._serverIdleTimeoutSec = 0;
             }
 
-            if (!didStep || state.moveMode === MoveMode.Idle) {
+            if (!didStep && !force && state.moveMode !== MoveMode.Idle) {
+                this._serverIdleTimeoutSec += dtSec;
+                if (this._serverIdleTimeoutSec <= 0.16) {
+                    // Moving client's next input packet hasn't arrived on this server tick due to jitter:
+                    // wait briefly instead of emitting a fake stationary snapshot!
+                    return;
+                }
+                // Client stopped sending move packets (e.g. all stop packets dropped in loss burst):
+                // transition authoritative character cleanly to Idle so remote observers never get stuck running!
+                this._serverIdleTimeoutSec = 0;
+                state = this.authQueue.stepServerAutonomous(
+                    0,
+                    0,
+                    state.yaw,
+                    MoveInputFlags.None,
+                    params,
+                    this.arena,
+                    FIXED_MOVE_DT
+                );
+                state.serverTimeMs = worldTime;
+            } else if (!didStep || state.moveMode === MoveMode.Idle) {
                 state.serverTimeMs = worldTime;
             } else if (Math.abs(worldTime - state.serverTimeMs) > 180) {
                 // Prevent long-term clock drift while preserving exact dt proportionality per step
@@ -556,10 +575,17 @@ export class CharacterMovementSync extends NetBehavior {
 
             if (hasMoveInput || inputChanged || nextState.moveMode !== MoveMode.Idle) {
                 this._idleSyncRemaining = 3;
+                this._lastActiveSeq = cmd.seq;
             }
 
-            if (this._idleSyncRemaining > 0) {
-                if (!hasMoveInput && !inputChanged && nextState.moveMode === MoveMode.Idle) {
+            const unackedStop = this.authAckSeq < this._lastActiveSeq && cmd.seq % 3 === 0;
+            if (this._idleSyncRemaining > 0 || unackedStop) {
+                if (
+                    this._idleSyncRemaining > 0 &&
+                    !hasMoveInput &&
+                    !inputChanged &&
+                    nextState.moveMode === MoveMode.Idle
+                ) {
                     this._idleSyncRemaining--;
                 }
                 const redundant = this.prediction.getRecentUnackedCmds(3);
@@ -688,6 +714,8 @@ export class CharacterMovementSync extends NetBehavior {
                 this.prediction.reset(snap);
                 this.visualErrorOffsetX = 0;
                 this.visualErrorOffsetZ = 0;
+                this._subTickOffsetX = 0;
+                this._subTickOffsetZ = 0;
                 this.applyLocalReadout(snap);
                 this.applyNodeTransform(snap.posX, snap.posY, snap.posZ, snap.yaw);
                 this.syncVisualRootPosition();
@@ -704,6 +732,8 @@ export class CharacterMovementSync extends NetBehavior {
                 this.reconcileCount++;
                 const deltaMag = Math.hypot(res.visualDeltaX, res.visualDeltaZ);
                 this.lastReconcileDelta = deltaMag;
+                this._subTickOffsetX = 0;
+                this._subTickOffsetZ = 0;
 
                 const isTeleport =
                     res.epochReset &&

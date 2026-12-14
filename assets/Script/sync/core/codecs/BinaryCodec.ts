@@ -734,6 +734,7 @@ export class BinaryCodec implements ICodec {
                 let cFlags = 0;
                 if (ch.diffs !== undefined) cFlags |= 1;
                 if (ch.unreliableRpcs !== undefined) cFlags |= 2;
+                if (ch.resetEpoch !== undefined && ch.resetEpoch > 0) cFlags |= 4;
                 w.writeUint8(cFlags);
                 if (ch.diffs !== undefined) {
                     w.writeValue(ch.diffs, 0);
@@ -745,6 +746,9 @@ export class BinaryCodec implements ICodec {
                         w.writeUint8(rpc.rpcIndex);
                         w.writeValue(rpc.args, 0);
                     }
+                }
+                if (ch.resetEpoch !== undefined && ch.resetEpoch > 0) {
+                    w.writeUVarInt(ch.resetEpoch);
                 }
             }
         }
@@ -792,6 +796,9 @@ export class BinaryCodec implements ICodec {
                         });
                     }
                     ch.unreliableRpcs = rpcs;
+                }
+                if ((cFlags & 4) !== 0) {
+                    ch.resetEpoch = r.readUVarInt();
                 }
                 channels.push(ch);
             }

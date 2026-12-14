@@ -264,11 +264,12 @@ export class ProjectileSyncManager extends NetBehavior {
         }
 
         const syncedTimeMs = this.getClientSyncedServerTimeMs();
+        const targets = this.collectTargets();
         for (let i = 0; i < packedSpawns.length; i++) {
             const tuple = packedSpawns[i];
             if (!Array.isArray(tuple) || tuple.length < 16) continue;
             const desc = unpackSpawnDesc(tuple);
-            const res = this.simulator.spawn(desc, syncedTimeMs);
+            const res = this.simulator.spawn(desc, syncedTimeMs, targets);
             if (res.projectile.alive) {
                 this.syncSingleVisualNode(res.projectile);
                 this.onProjectileSpawned?.(res.projectile, res.catchUpSteps);
@@ -327,8 +328,8 @@ export class ProjectileSyncManager extends NetBehavior {
             return hits;
         }
 
-        // Client deterministic bounce & muzzle visualOffset decay
-        this.simulator.advance(dtSec);
+        // Client deterministic bounce, optional homing & muzzle visualOffset decay
+        this.simulator.advance(dtSec, this.collectTargets());
         this.syncAllVisualNodes();
         return [];
     }

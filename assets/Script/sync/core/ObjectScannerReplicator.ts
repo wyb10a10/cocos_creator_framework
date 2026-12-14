@@ -137,6 +137,8 @@ export interface PropSlot {
     subReplicator: IReplicator | null;
     subBornVersion: number;
     lastChangeVersion: number;
+    knownCtor?: Constructor;
+    expectedRefNetId?: number;
 }
 
 export function shallowSnapshotForOnRep(value: any): any {
@@ -236,12 +238,21 @@ export class ObjectScannerReplicator implements IReplicator {
                 : typeof rawVal === 'number'
                   ? quantizeNumber(rawVal, meta.precision)
                   : rawVal;
+            const knownCtor =
+                meta.container === undefined &&
+                rawVal &&
+                typeof rawVal === 'object' &&
+                typeof rawVal.constructor === 'function' &&
+                rawVal.constructor !== Object
+                    ? (rawVal.constructor as Constructor)
+                    : undefined;
             this.slots.push({
                 meta,
                 snapshotValue: snapVal,
                 subReplicator: sub,
                 subBornVersion: 0,
                 lastChangeVersion: 0,
+                knownCtor,
             });
         }
     }
@@ -464,27 +475,52 @@ export class ObjectScannerReplicator implements IReplicator {
                 continue;
             }
 
-            // Scalar or nullable nested object becoming non-null
-            if (
-                incoming !== null &&
-                incoming !== undefined &&
-                typeof incoming === 'object' &&
-                meta.elementType &&
-                !isSimpleElementType(meta.elementType)
-            ) {
-                const prev = this.target[meta.name];
-                const Ctor = meta.elementType as Constructor;
-                const instance = new Ctor();
-                const sub = createPropertyReplicator(instance, meta, this.registry);
-                if (sub) {
-                    sub.applyDiff(incoming, ctx);
-                    slot.subReplicator = sub;
-                    slot.snapshotValue = undefined;
-                    this.writeTargetProp(meta, instance);
-                    if (meta.onRep && this.shouldNotify(ctx.isInitial, isResetFull, prev, instance)) {
-                        ctx.pendingNotifies.push(() => this.invokeOnRep(meta.onRep!, instance, prev, repMeta));
+            // Container or nullable nested object becoming non-null
+            if (incoming !== null && incoming !== undefined && typeof incoming === 'object') {
+                if (meta.container !== undefined) {
+                    const prev = this.target[meta.name];
+                    const containerInst =
+                        meta.container === ContainerKind.Set
+                            ? new Set()
+                            : meta.container === ContainerKind.Map
+                              ? new Map()
+                              : [];
+                    const sub = createPropertyReplicator(containerInst, meta, this.registry);
+                    if (sub) {
+                        sub.applyDiff(incoming, { ...ctx, isResetFull: true });
+                        slot.subReplicator = sub;
+                        slot.snapshotValue = undefined;
+                        this.writeTargetProp(meta, containerInst);
+                        if (meta.onRep && this.shouldNotify(ctx.isInitial, isResetFull, prev, containerInst)) {
+                            ctx.pendingNotifies.push(() =>
+                                this.invokeOnRep(meta.onRep!, containerInst, prev, repMeta)
+                            );
+                        }
+                        continue;
                     }
-                    continue;
+                }
+
+                const candidateCtor =
+                    meta.elementType && !isSimpleElementType(meta.elementType)
+                        ? (meta.elementType as Constructor)
+                        : slot.knownCtor;
+                if (candidateCtor) {
+                    const prev = this.target[meta.name];
+                    const instance = new candidateCtor();
+                    const sub = createPropertyReplicator(instance, meta, this.registry);
+                    if (sub) {
+                        slot.knownCtor = candidateCtor;
+                        sub.applyDiff(incoming, ctx);
+                        slot.subReplicator = sub;
+                        slot.snapshotValue = undefined;
+                        this.writeTargetProp(meta, instance);
+                        if (meta.onRep && this.shouldNotify(ctx.isInitial, isResetFull, prev, instance)) {
+                            ctx.pendingNotifies.push(() =>
+                                this.invokeOnRep(meta.onRep!, instance, prev, repMeta)
+                            );
+                        }
+                        continue;
+                    }
                 }
             }
 
@@ -541,9 +577,14 @@ export class ObjectScannerReplicator implements IReplicator {
         const meta = slot.meta;
         const isResetFull = repMeta.isResetFull;
         const netId = typeof incoming === 'number' ? incoming : 0;
+        slot.expectedRefNetId = netId;
 
         let inSyncPhase = true;
         const assign = (resolvedObj: any) => {
+            if (!inSyncPhase && slot.expectedRefNetId !== netId) {
+                // Superseded by a newer reference assignment before late AOI bind completed!
+                return;
+            }
             const prev = this.target[meta.name] ?? null;
             const next = resolvedObj ?? null;
             this.writeTargetProp(meta, next);

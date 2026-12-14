@@ -387,16 +387,20 @@ export class WebSocketTransportClient implements ITransportClient {
             this.managed = managed;
 
             let settled = false;
+            let opened = false;
 
             ws.addEventListener('open', () => {
+                if (this.managed !== managed) return;
                 if (!settled) {
                     settled = true;
+                    opened = true;
                     this.onConnected();
                     resolve();
                 }
             });
 
             ws.addEventListener('message', (ev: any) => {
+                if (this.managed !== managed) return;
                 const payload = ev?.data;
                 if (typeof payload === 'string') {
                     this.onMessage(payload);
@@ -408,6 +412,7 @@ export class WebSocketTransportClient implements ITransportClient {
                     );
                 } else if (payload && typeof payload.arrayBuffer === 'function') {
                     void payload.arrayBuffer().then((buf: ArrayBuffer) => {
+                        if (this.managed !== managed) return;
                         this.onMessage(new Uint8Array(buf));
                     });
                 }
@@ -416,7 +421,8 @@ export class WebSocketTransportClient implements ITransportClient {
             ws.addEventListener('close', (ev: any) => {
                 clearDrainTimer(managed);
                 managed.pendingUnreliable = null;
-                if (this.managed === managed) {
+                const isActiveManaged = this.managed === managed;
+                if (isActiveManaged) {
                     this.managed = null;
                 }
                 const reason =
@@ -424,7 +430,7 @@ export class WebSocketTransportClient implements ITransportClient {
                 if (!settled) {
                     settled = true;
                     reject(new Error(`WebSocket closed before open: ${reason}`));
-                } else {
+                } else if (isActiveManaged && opened) {
                     this.onDisconnected(reason);
                 }
             });
@@ -458,25 +464,35 @@ export class WebSocketTransportClient implements ITransportClient {
             this.managed = managed;
 
             let settled = false;
+            let opened = false;
 
             ws.once('open', () => {
+                if (this.managed !== managed) return;
                 settled = true;
+                opened = true;
                 this.onConnected();
                 resolve();
             });
 
             ws.on('message', (raw: RawData, isBinary: boolean) => {
+                if (this.managed !== managed) return;
                 this.onMessage(normalizeNodeRawData(raw, isBinary));
             });
 
             ws.on('close', (_code: number, reasonBuf: Buffer) => {
                 clearDrainTimer(managed);
                 managed.pendingUnreliable = null;
-                if (this.managed === managed) {
+                const isActiveManaged = this.managed === managed;
+                if (isActiveManaged) {
                     this.managed = null;
                 }
                 const reason = reasonBuf && reasonBuf.length > 0 ? reasonBuf.toString('utf8') : 'CLOSED';
-                this.onDisconnected(reason);
+                if (!settled) {
+                    settled = true;
+                    reject(new Error(`WebSocket closed before open: ${reason}`));
+                } else if (isActiveManaged && opened) {
+                    this.onDisconnected(reason);
+                }
             });
 
             ws.on('error', (err: Error) => {

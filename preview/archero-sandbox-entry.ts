@@ -178,6 +178,7 @@ class LiveCoopClientSession {
         pierce: number;
     } | null = null;
     private upgradesAppliedToHeroNetId: number = 0;
+    private connectGen: number = 0;
 
     public onStatusChange?: () => void;
 
@@ -225,6 +226,7 @@ class LiveCoopClientSession {
 
     public async connect(wsUrl: string, roomId: string): Promise<void> {
         this.disconnect();
+        const gen = ++this.connectGen;
         this.status = 'connecting';
         this.statusDetail = 'Connecting...';
         this.onStatusChange?.();
@@ -238,6 +240,7 @@ class LiveCoopClientSession {
         try {
             await this.driver.connect({ url: targetUrl });
         } catch (err: any) {
+            if (gen !== this.connectGen) return;
             this.status = 'error';
             this.statusDetail = err?.message ? `Error: ${err.message}` : 'Connection failed';
             this.onStatusChange?.();
@@ -245,6 +248,7 @@ class LiveCoopClientSession {
     }
 
     public disconnect(): void {
+        this.connectGen++;
         if (this.driver.isConnected || this.status === 'connecting') {
             this.driver.disconnect();
         }
@@ -938,9 +942,15 @@ export async function mountArcheroSandbox(): Promise<ArcheroSandboxHandle> {
             if (liveSession.status === 'disconnected') {
                 triggerLiveConnect();
             }
-        } else if (healthTimer) {
-            clearInterval(healthTimer);
-            healthTimer = null;
+        } else {
+            if (healthTimer) {
+                clearInterval(healthTimer);
+                healthTimer = null;
+            }
+            if (liveSession.status !== 'disconnected') {
+                liveSession.disconnect();
+                trails.live.clear();
+            }
         }
 
         // Refresh canvas metrics once stage visibility updates

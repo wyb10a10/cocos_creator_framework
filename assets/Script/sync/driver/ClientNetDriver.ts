@@ -75,6 +75,7 @@ export class ClientNetDriver {
     private _syncedServerTimeMs: number = 0;
     private _clockInitialized: boolean = false;
     private _smoothedDriftMs: number = 0;
+    private _highestClockServerTick: number = 0;
     private clientTimeMs: number = 0;
     private lastSentAckSeq: number = 0;
     private lastSentAckBitfield: number = 0;
@@ -229,6 +230,7 @@ export class ClientNetDriver {
             this._syncedServerTimeMs = 0;
             this._clockInitialized = false;
             this._smoothedDriftMs = 0;
+            this._highestClockServerTick = 0;
             this.seqWindow.reset();
             this.lastSentAckSeq = 0;
             this.lastSentAckBitfield = 0;
@@ -341,14 +343,19 @@ export class ClientNetDriver {
             for (let i = 0; i < pkt.channels.length; i++) {
                 const frame = pkt.channels[i];
                 const ch = this.channels.get(frame.netId);
-                if (
-                    !ch ||
-                    ch.state === ClientChannelState.Dormant ||
-                    ch.state === ClientChannelState.Destroyed ||
-                    frame.spawnEpoch > ch.spawnEpoch ||
-                    (frame.spawnEpoch === ch.spawnEpoch && frame.conditionEpoch > ch.conditionEpoch)
-                ) {
+                if (!ch || frame.spawnEpoch > ch.spawnEpoch) {
                     return;
+                }
+                if (frame.spawnEpoch === ch.spawnEpoch) {
+                    if ((frame.resetEpoch ?? 0) > ch.lastResetEpoch) {
+                        return;
+                    }
+                    if (
+                        ch.state === ClientChannelState.Active &&
+                        frame.conditionEpoch > ch.conditionEpoch
+                    ) {
+                        return;
+                    }
                 }
             }
         }
@@ -373,6 +380,13 @@ export class ClientNetDriver {
         if (serverTick > this.world.worldTick) {
             this.world.worldTick = serverTick;
         }
+        if (serverTick > 0 && serverTick < this._highestClockServerTick) {
+            // Ignore delayed old control packets so they never rewind the PLL clock
+            return;
+        }
+        if (serverTick > this._highestClockServerTick) {
+            this._highestClockServerTick = serverTick;
+        }
         if (!this._clockInitialized) {
             this._syncedServerTimeMs = serverTimeMs;
             this.world.serverTimeMs = serverTimeMs;
@@ -381,7 +395,7 @@ export class ClientNetDriver {
             return;
         }
         const drift = serverTimeMs - this._syncedServerTimeMs;
-        if (Math.abs(drift) > 500) {
+        if (drift > 500) {
             this._syncedServerTimeMs = serverTimeMs;
             this.world.serverTimeMs = serverTimeMs;
             this._smoothedDriftMs = 0;
@@ -504,7 +518,8 @@ export class ClientNetDriver {
                     current.state = ClientChannelState.Destroyed;
                     current.clearPending();
                     this.removeFromBatch(current.spawnBatchId, current.netId);
-                    this.channels.delete(op.netId);
+                    // Keep Destroyed tombstone for this spawnEpoch so merged UnreliableStatePackets
+                    // skip this failed channel without starving healthy entities!
                     this.tryFlushBarriers();
                 }
             }
@@ -544,7 +559,7 @@ export class ClientNetDriver {
                 ch.state = ClientChannelState.Destroyed;
                 ch.clearPending();
                 this.removeFromBatch(ch.spawnBatchId, ch.netId);
-                this.channels.delete(ch.netId);
+                // Keep Destroyed tombstone for this spawnEpoch so merged state packets aren't starved
                 if (ch.netId > STATIC_NET_ID_MAX) {
                     this.spawner.destroyEntity(entity);
                 }
@@ -860,10 +875,14 @@ export class ClientNetDriver {
         const entity = ch.entity;
         if (!entity) return;
 
-        if (diffs && (serverTick === 0 || serverTick > ch.lastAppliedTick)) {
-            if (serverTick > ch.lastAppliedTick) {
-                ch.lastAppliedTick = serverTick;
-            }
+        if (serverTick > 0 && serverTick <= ch.lastAppliedTick) {
+            return;
+        }
+        if (serverTick > ch.lastAppliedTick) {
+            ch.lastAppliedTick = serverTick;
+        }
+
+        if (diffs) {
             const pendingNotifies: Array<() => void> = [];
             const ctx = this.createApplyContext(ch, false, false, pendingNotifies);
             entity.applyDiff(diffs, ctx);
@@ -922,13 +941,13 @@ export class ClientNetDriver {
         const entity = ch.entity;
         if (!entity) return;
         if (resetEpoch <= ch.lastResetEpoch) return;
-        ch.lastResetEpoch = resetEpoch;
 
         // Guard against cross-stream inversion: if unreliable state frames from a newer
         // serverTick have already been applied, do NOT overwrite with an older FullReset snapshot!
         if (serverTick > 0 && serverTick < ch.lastAppliedTick) {
             return;
         }
+        ch.lastResetEpoch = resetEpoch;
         if (serverTick > ch.lastAppliedTick) {
             ch.lastAppliedTick = serverTick;
         }

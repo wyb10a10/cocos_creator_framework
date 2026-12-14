@@ -8,6 +8,7 @@ import {
     ArenaMapLike,
     clamp,
     hasLineOfSight,
+    isPointBlocked,
     isPointInsideObstacle,
 } from './ArenaCollision';
 
@@ -239,8 +240,15 @@ export class GridPathfinder {
         goalX: number,
         goalZ: number
     ): WorldPoint2D[] {
-        // Fast path: direct unobstructed line of sight
-        if (hasLineOfSight(startX, startZ, goalX, goalZ, this.arena, this.agentRadius)) {
+        const startBlocked = isPointBlocked(startX, startZ, this.arena, this.agentRadius);
+        const goalBlocked = isPointBlocked(goalX, goalZ, this.arena, this.agentRadius);
+
+        // Fast path: direct unobstructed line of sight when both endpoints are valid walkable coordinates
+        if (
+            !startBlocked &&
+            !goalBlocked &&
+            hasLineOfSight(startX, startZ, goalX, goalZ, this.arena, this.agentRadius)
+        ) {
             return [
                 { x: startX, z: startZ },
                 { x: goalX, z: goalZ },
@@ -333,12 +341,15 @@ export class GridPathfinder {
         }
         rawPoints.reverse();
 
-        // Anchor exact start & goal positions
-        const fullPoints: WorldPoint2D[] = [
-            { x: startX, z: startZ },
-            ...rawPoints,
-            { x: goalX, z: goalZ },
-        ];
+        // Anchor exact start & goal only when they are not embedded inside obstacles / out of bounds
+        const fullPoints: WorldPoint2D[] = [];
+        if (!startBlocked) {
+            fullPoints.push({ x: startX, z: startZ });
+        }
+        fullPoints.push(...rawPoints);
+        if (!goalBlocked) {
+            fullPoints.push({ x: goalX, z: goalZ });
+        }
 
         return this.smoothPath(fullPoints);
     }

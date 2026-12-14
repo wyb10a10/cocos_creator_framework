@@ -50,9 +50,9 @@ export type PendingChannelOp =
 
 function getOpPhaseRank(op: PendingChannelOp): number {
     switch (op.kind) {
-        case 'fullReset':
-            return 0;
         case 'ownerChange':
+            return 0;
+        case 'fullReset':
             return 1;
         case 'diff':
             return 2;

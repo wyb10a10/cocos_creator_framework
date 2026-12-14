@@ -122,6 +122,7 @@ export class HeadlessAssetLoader {
     }
 
     public async loadAsset(assetUrl: string): Promise<HeadlessLoadedAsset> {
+        const resolvedPath = this.resolveAssetPath(assetUrl);
         const kind = HeadlessAssetLoader.classifyExtension(assetUrl);
 
         if (kind === 'texture') {
@@ -147,8 +148,15 @@ export class HeadlessAssetLoader {
             };
         }
 
-        const resolvedPath = this.resolveAssetPath(assetUrl);
-        const buf = await fs.promises.readFile(resolvedPath);
+        const [realRoot, realPath] = await Promise.all([
+            fs.promises.realpath(this.buildDir),
+            fs.promises.realpath(resolvedPath),
+        ]);
+        if (realPath !== realRoot && !realPath.startsWith(realRoot + path.sep)) {
+            throw new Error(`HeadlessAssetLoader refused symlink escape outside buildDir: "${assetUrl}"`);
+        }
+
+        const buf = await fs.promises.readFile(realPath);
         this.stats.bytesRead += buf.byteLength;
 
         if (kind === 'binary') {

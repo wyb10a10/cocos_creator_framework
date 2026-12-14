@@ -41,6 +41,7 @@ export const DEFAULT_GC_INTERVAL_TICKS = 60;
 export const DEFAULT_MAX_RPCS_PER_SEC = 60;
 export const DEFAULT_MAX_INBOUND_BYTES_PER_SEC = 64 * 1024;
 export const DEFAULT_IN_FLIGHT_RESEND_TICKS = 4;
+export const DEFAULT_HANDSHAKE_TIMEOUT_MS = 5000;
 
 export const MAX_RPC_STRING_LENGTH = 4096;
 export const MAX_RPC_ARRAY_LENGTH = 256;
@@ -57,6 +58,7 @@ export interface ServerDriverOptions {
     maxRpcsPerSec?: number;
     maxInboundBytesPerSec?: number;
     inFlightResendTicks?: number;
+    handshakeTimeoutMs?: number;
     protocolVersion?: number;
     schemaHash?: number;
     onRpcError?: (connId: number, netId: number, err: unknown) => void;
@@ -94,6 +96,7 @@ interface QueuedServerRpc {
 interface ServerConnection {
     connId: number;
     handshaked: boolean;
+    unhandshakedMs: number;
     disconnected: boolean;
     ledger: OutgoingPacketLedger;
     highestAckPacketSeq: number;
@@ -200,6 +203,7 @@ export class ServerNetDriver {
     public readonly maxRpcsPerSec: number;
     public readonly maxInboundBytesPerSec: number;
     public readonly inFlightResendTicks: number;
+    public readonly handshakeTimeoutMs: number;
     public readonly protocolVersion: number;
 
     private readonly schemaHashOverride?: number;
@@ -227,6 +231,7 @@ export class ServerNetDriver {
             opts?.maxInboundBytesPerSec ?? DEFAULT_MAX_INBOUND_BYTES_PER_SEC
         );
         this.inFlightResendTicks = Math.max(1, opts?.inFlightResendTicks ?? DEFAULT_IN_FLIGHT_RESEND_TICKS);
+        this.handshakeTimeoutMs = Math.max(50, opts?.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS);
         this.protocolVersion = opts?.protocolVersion ?? DEFAULT_PROTOCOL_VERSION;
         this.schemaHashOverride = opts?.schemaHash;
         this.onRpcError = opts?.onRpcError;
@@ -295,10 +300,18 @@ export class ServerNetDriver {
      * 5. Hard-window GC every gcIntervalTicks
      */
     public tick(dtMs: number): void {
-        // Refill per-connection token buckets
-        const dtSec = Math.max(0, dtMs) / 1000;
-        for (const conn of this.connections.values()) {
+        // Refill per-connection token buckets & kick idle unhandshaked sockets
+        const elapsedMs = Math.max(0, dtMs);
+        const dtSec = elapsedMs / 1000;
+        for (const conn of Array.from(this.connections.values())) {
             if (conn.disconnected) continue;
+            if (!conn.handshaked) {
+                conn.unhandshakedMs += elapsedMs;
+                if (conn.unhandshakedMs >= this.handshakeTimeoutMs) {
+                    this.kickConnection(conn, 'HANDSHAKE_TIMEOUT');
+                    continue;
+                }
+            }
             conn.rpcTokens = Math.min(this.maxRpcsPerSec, conn.rpcTokens + this.maxRpcsPerSec * dtSec);
             conn.byteTokens = Math.min(
                 this.maxInboundBytesPerSec,
@@ -392,6 +405,7 @@ export class ServerNetDriver {
             this.connections.set(connId, {
                 connId,
                 handshaked: false,
+                unhandshakedMs: 0,
                 disconnected: false,
                 ledger: new OutgoingPacketLedger(),
                 highestAckPacketSeq: 0,
@@ -493,6 +507,7 @@ export class ServerNetDriver {
         if (conn.disconnected) return;
         conn.disconnected = true;
         this.connections.delete(conn.connId);
+        this.onClientDisconnected?.(conn.connId, reason);
         this.transport.disconnect(conn.connId, reason);
     }
 
@@ -752,7 +767,7 @@ export class ServerNetDriver {
             const ch = conn.channels.get(rpc.netId);
             if (!ch) continue;
 
-            if (rpc.reliable) {
+            if (rpc.reliable || newlySpawnedOrReset.has(rpc.netId)) {
                 reliableRpcs.push({
                     netId: rpc.netId,
                     spawnEpoch: ch.spawnEpoch,
@@ -841,6 +856,9 @@ export class ServerNetDriver {
                     spawnEpoch: ch.spawnEpoch,
                     conditionEpoch: ch.conditionEpoch,
                 };
+                if (ch.resetEpoch > 0) {
+                    frame.resetEpoch = ch.resetEpoch;
+                }
                 if (diffs !== null) {
                     frame.diffs = diffs;
                     dirtyEntities.push({

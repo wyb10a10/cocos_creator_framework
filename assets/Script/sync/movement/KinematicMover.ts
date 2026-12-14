@@ -750,6 +750,7 @@ export class AuthorityInputQueue {
             }
 
             if (this.pending.size >= this.maxPendingCmds) {
+                this.droppedSpeedHackCount++;
                 continue;
             }
 
@@ -782,6 +783,10 @@ export class AuthorityInputQueue {
         let stepsExecuted = 0;
         let autonomousStepsExecuted = 0;
 
+        const isServerForcedLock =
+            this._state.moveMode === MoveMode.ForcedKnockback ||
+            this._state.moveMode === MoveMode.Stunned;
+
         if (this.pending.size > 0) {
             const sortedSeqs = Array.from(this.pending.keys()).sort((a, b) => a - b);
 
@@ -802,11 +807,23 @@ export class AuthorityInputQueue {
                     continue;
                 }
 
-                // Speed-hack token bucket check
-                if (this._timeCreditMs + 1e-6 < FIXED_MOVE_DT_MS) {
+                // During server-forced stun/knockback, acknowledge client seq without burning forcedTimerMs!
+                if (isServerForcedLock) {
                     this.pending.delete(seq);
-                    this.droppedSpeedHackCount++;
+                    this._lastProcessedSeq = seq;
+                    this._state.ackSeq = seq;
                     continue;
+                }
+
+                // Speed-hack token bucket check: keep normal jitter bursts (<= 6 remaining cmds = 200ms burst window)
+                // queued for next tick, only drop and penalize excessive speed-hack floods (> 6 unconsumed cmds).
+                if (this._timeCreditMs + 1e-6 < FIXED_MOVE_DT_MS) {
+                    if (this.pending.size > 6) {
+                        this.pending.delete(seq);
+                        this.droppedSpeedHackCount++;
+                        continue;
+                    }
+                    break;
                 }
 
                 this.pending.delete(seq);
@@ -822,13 +839,10 @@ export class AuthorityInputQueue {
             }
         }
 
-        // Advance server-driven forced states (ForcedKnockback / Stunned / Dashing)
-        // even while client hasn't acknowledged the new controlEpoch yet.
+        // Advance server-driven forced states (ForcedKnockback / Stunned / Dashing) strictly by real elapsedMs
         if (
-            stepsExecuted === 0 &&
-            (this._state.moveMode === MoveMode.ForcedKnockback ||
-                this._state.moveMode === MoveMode.Stunned ||
-                this._state.moveMode === MoveMode.Dashing)
+            isServerForcedLock ||
+            (stepsExecuted === 0 && this._state.moveMode === MoveMode.Dashing)
         ) {
             this._forcedAccumMs += elapsedMs;
             while (

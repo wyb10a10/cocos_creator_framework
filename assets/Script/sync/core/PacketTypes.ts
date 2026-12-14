@@ -91,6 +91,7 @@ export interface ChannelStateFrame {
     netId: number;
     spawnEpoch: number;
     conditionEpoch: number;
+    resetEpoch?: number;
     diffs?: Record<number, any>;
     unreliableRpcs?: UnreliableRpcOp[];
 }

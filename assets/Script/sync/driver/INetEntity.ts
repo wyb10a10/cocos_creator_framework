@@ -69,6 +69,9 @@ export interface INetEntity {
     /** Highest version at which this entity recorded an actual change. */
     getLastChangeVersion(): number;
 
+    /** Optional component subtree layout hash for prefab compIndex mismatch detection. */
+    getLayoutHash?(): number;
+
     /** Optional RPC metadata lookup for ownership & direction validation. */
     getRpcMeta?(compIndex: number, rpcIndex: number): RpcMeta | undefined;
 

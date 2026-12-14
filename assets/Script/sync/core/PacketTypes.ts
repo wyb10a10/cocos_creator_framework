@@ -34,6 +34,7 @@ export interface SpawnOp {
     parentNetId: number;
     ownerConnId: number;
     conditionEpoch: number;
+    layoutHash?: number;
     pos?: [number, number, number];
     rotY?: number;
     initialSnapshot?: Record<number, any>;

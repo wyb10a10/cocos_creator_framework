@@ -673,6 +673,9 @@ export class ServerNetDriver {
             if (entity.getWorldRotY) {
                 spawnOp.rotY = entity.getWorldRotY();
             }
+            if (entity.getLayoutHash) {
+                spawnOp.layoutHash = entity.getLayoutHash();
+            }
             spawns.push(spawnOp);
         }
 

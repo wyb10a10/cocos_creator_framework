@@ -221,11 +221,13 @@ export class ClientNetDriver {
             this._connected = false;
             this._handshaked = false;
             this._localConnId = 0;
+            this._syncedServerTimeMs = 0;
             this.seqWindow.reset();
             this.lastSentAckSeq = 0;
             this.lastSentAckBitfield = 0;
             this.outboundReliableRpcs.length = 0;
             this.outboundUnreliableRpcs.length = 0;
+            this.teardownAllChannelsOnDisconnect();
             this.onDisconnected?.(reason);
         };
 
@@ -279,7 +281,7 @@ export class ClientNetDriver {
             this.spawnBatches.set(batchId, batchSet);
 
             for (let i = 0; i < pkt.spawns.length; i++) {
-                this.handleSpawnOp(pkt.spawns[i], batchId);
+                this.handleSpawnOp(pkt.spawns[i], batchId, pkt.serverTick);
             }
         }
 
@@ -322,6 +324,26 @@ export class ClientNetDriver {
     }
 
     private handleUnreliableState(pkt: UnreliableStatePacket): void {
+        // Pre-validate channel readiness BEFORE observing packetSeq into ACK window!
+        // If any frame belongs to a channel whose reliable SpawnOp or OwnerChangeOp has not
+        // arrived yet, refuse to observe/ACK this packet so ServerNetDriver will re-include
+        // those mutations in subsequent cumulative state packets once control stream catches up.
+        if (pkt.channels && pkt.channels.length > 0) {
+            for (let i = 0; i < pkt.channels.length; i++) {
+                const frame = pkt.channels[i];
+                const ch = this.channels.get(frame.netId);
+                if (
+                    !ch ||
+                    ch.state === ClientChannelState.Dormant ||
+                    ch.state === ClientChannelState.Destroyed ||
+                    frame.spawnEpoch > ch.spawnEpoch ||
+                    (frame.spawnEpoch === ch.spawnEpoch && frame.conditionEpoch > ch.conditionEpoch)
+                ) {
+                    return;
+                }
+            }
+        }
+
         const obs = this.seqWindow.observe(pkt.packetSeq);
         if (obs.isDuplicateOrTooOld) {
             return;
@@ -348,7 +370,7 @@ export class ClientNetDriver {
         }
     }
 
-    private handleSpawnOp(op: SpawnOp, batchId: number): void {
+    private handleSpawnOp(op: SpawnOp, batchId: number, serverTick: number): void {
         let ch = this.channels.get(op.netId);
         if (ch) {
             if (op.spawnEpoch < ch.spawnEpoch) {
@@ -389,6 +411,9 @@ export class ClientNetDriver {
 
         ch.spawnEpoch = op.spawnEpoch;
         ch.conditionEpoch = op.conditionEpoch;
+        ch.lastResetEpoch = 0;
+        ch.lastAppliedTick = serverTick;
+        ch.expectedLayoutHash = op.layoutHash;
         ch.ownerConnId = op.ownerConnId;
         ch.parentNetId = op.parentNetId;
         ch.prefabKey = op.prefabKey;
@@ -483,6 +508,28 @@ export class ClientNetDriver {
         this.world.packageMap.bindEntity(ch.netId, entity);
         this.world.registerClientEntity(entity);
         entity.onNetBound?.(this.world, role);
+
+        // Verify prefab component layoutHash matches server when both sides report it
+        if (ch.expectedLayoutHash !== undefined && entity.getLayoutHash) {
+            const actualHash = entity.getLayoutHash();
+            if (actualHash !== ch.expectedLayoutHash) {
+                const err = new Error(
+                    `Prefab layoutHash mismatch for netId=${ch.netId} ("${ch.prefabKey}"): expected ${ch.expectedLayoutHash}, got ${actualHash}`
+                );
+                this.onSpawnError?.(ch.netId, err);
+                this.world.packageMap.unbindEntity(ch.netId);
+                this.world.unregisterClientEntity(ch.netId);
+                ch.entity = null;
+                ch.state = ClientChannelState.Destroyed;
+                ch.clearPending();
+                this.removeFromBatch(ch.spawnBatchId, ch.netId);
+                this.channels.delete(ch.netId);
+                if (ch.netId > STATIC_NET_ID_MAX) {
+                    this.spawner.destroyEntity(entity);
+                }
+                return;
+            }
+        }
 
         if (ch.parentNetId !== 0) {
             const parentCh = this.channels.get(ch.parentNetId);
@@ -656,7 +703,7 @@ export class ClientNetDriver {
         }
 
         if (ch.state === ClientChannelState.Active && ch.entity) {
-            this.applyFullReset(ch, op.resetEpoch, op.snapshot);
+            this.applyFullReset(ch, op.resetEpoch, op.snapshot, serverTick);
         }
     }
 
@@ -688,6 +735,7 @@ export class ClientNetDriver {
             ch.enqueuePendingOp({
                 kind: 'diff',
                 serverTick,
+                conditionEpoch: frame.conditionEpoch,
                 diffs: frame.diffs,
                 unreliableRpcs: frame.unreliableRpcs,
             });
@@ -695,7 +743,10 @@ export class ClientNetDriver {
         }
 
         if (ch.state === ClientChannelState.Active && ch.entity) {
-            this.applyStateFrame(ch, frame.diffs, frame.unreliableRpcs);
+            if (frame.conditionEpoch !== ch.conditionEpoch) {
+                return;
+            }
+            this.applyStateFrame(ch, frame.diffs, frame.unreliableRpcs, serverTick);
         }
     }
 
@@ -727,6 +778,8 @@ export class ClientNetDriver {
         }
 
         ch.clearPending();
+        ch.lastResetEpoch = 0;
+        ch.lastAppliedTick = 0;
         ch.entity = null;
         ch.parentAttached = false;
 
@@ -760,13 +813,16 @@ export class ClientNetDriver {
     private executeChannelOp(ch: ClientActorChannel, op: PendingChannelOp): void {
         switch (op.kind) {
             case 'fullReset':
-                this.applyFullReset(ch, op.resetEpoch, op.snapshot);
+                this.applyFullReset(ch, op.resetEpoch, op.snapshot, op.serverTick);
                 break;
             case 'ownerChange':
                 this.applyOwnerChange(ch, op.ownerConnId, op.conditionEpoch, op.condSnapshot);
                 break;
             case 'diff':
-                this.applyStateFrame(ch, op.diffs, op.unreliableRpcs);
+                if (op.conditionEpoch !== ch.conditionEpoch) {
+                    return;
+                }
+                this.applyStateFrame(ch, op.diffs, op.unreliableRpcs, op.serverTick);
                 break;
             case 'reliableRpc':
                 ch.entity?.invokeRpc(op.compIndex, op.rpcIndex, op.args);
@@ -777,12 +833,16 @@ export class ClientNetDriver {
     private applyStateFrame(
         ch: ClientActorChannel,
         diffs?: Record<number, any>,
-        unreliableRpcs?: Array<{ compIndex: number; rpcIndex: number; args: any[] }>
+        unreliableRpcs?: Array<{ compIndex: number; rpcIndex: number; args: any[] }>,
+        serverTick: number = 0
     ): void {
         const entity = ch.entity;
         if (!entity) return;
 
-        if (diffs) {
+        if (diffs && (serverTick === 0 || serverTick > ch.lastAppliedTick)) {
+            if (serverTick > ch.lastAppliedTick) {
+                ch.lastAppliedTick = serverTick;
+            }
             const pendingNotifies: Array<() => void> = [];
             const ctx = this.createApplyContext(ch, false, false, pendingNotifies);
             entity.applyDiff(diffs, ctx);
@@ -835,12 +895,22 @@ export class ClientNetDriver {
     private applyFullReset(
         ch: ClientActorChannel,
         resetEpoch: number,
-        snapshot: Record<number, any>
+        snapshot: Record<number, any>,
+        serverTick: number = 0
     ): void {
         const entity = ch.entity;
         if (!entity) return;
         if (resetEpoch <= ch.lastResetEpoch) return;
         ch.lastResetEpoch = resetEpoch;
+
+        // Guard against cross-stream inversion: if unreliable state frames from a newer
+        // serverTick have already been applied, do NOT overwrite with an older FullReset snapshot!
+        if (serverTick > 0 && serverTick < ch.lastAppliedTick) {
+            return;
+        }
+        if (serverTick > ch.lastAppliedTick) {
+            ch.lastAppliedTick = serverTick;
+        }
 
         const pendingNotifies: Array<() => void> = [];
         const ctx = this.createApplyContext(ch, false, true, pendingNotifies);
@@ -848,6 +918,29 @@ export class ClientNetDriver {
         for (let i = 0; i < pendingNotifies.length; i++) {
             pendingNotifies[i]();
         }
+    }
+
+    private teardownAllChannelsOnDisconnect(): void {
+        for (const ch of Array.from(this.channels.values())) {
+            const prevEntity = ch.entity;
+            ch.clearPending();
+            ch.waitingChildren.clear();
+            ch.entity = null;
+            ch.state = ClientChannelState.Destroyed;
+            this.world.packageMap.cancelPendingBindings(ch.netId, false);
+            if (prevEntity) {
+                if (ch.netId > STATIC_NET_ID_MAX) {
+                    this.world.packageMap.unbindEntity(ch.netId);
+                    this.world.unregisterClientEntity(ch.netId);
+                    prevEntity.onNetDestroy?.();
+                    this.spawner.destroyEntity(prevEntity);
+                } else {
+                    prevEntity.onNetDeactivate?.();
+                }
+            }
+        }
+        this.channels.clear();
+        this.spawnBatches.clear();
     }
 
     private createApplyContext(

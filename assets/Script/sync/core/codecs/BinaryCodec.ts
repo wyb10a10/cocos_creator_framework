@@ -524,6 +524,7 @@ export class BinaryCodec implements ICodec {
                 if (s.pos !== undefined) sFlags |= 1;
                 if (s.rotY !== undefined) sFlags |= 2;
                 if (s.initialSnapshot !== undefined) sFlags |= 4;
+                if (s.layoutHash !== undefined) sFlags |= 8;
                 w.writeUint8(sFlags);
                 if (s.pos !== undefined) {
                     w.writeFloat64(s.pos[0]);
@@ -535,6 +536,9 @@ export class BinaryCodec implements ICodec {
                 }
                 if (s.initialSnapshot !== undefined) {
                     w.writeValue(s.initialSnapshot, 0);
+                }
+                if (s.layoutHash !== undefined) {
+                    w.writeUint32(s.layoutHash >>> 0);
                 }
             }
         }
@@ -630,6 +634,9 @@ export class BinaryCodec implements ICodec {
                 }
                 if ((sFlags & 4) !== 0) {
                     op.initialSnapshot = r.readValue(0);
+                }
+                if ((sFlags & 8) !== 0) {
+                    op.layoutHash = r.readUint32();
                 }
                 spawns.push(op);
             }

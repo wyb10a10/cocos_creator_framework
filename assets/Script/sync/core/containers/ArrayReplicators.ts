@@ -17,6 +17,7 @@ export enum ArrayOp {
     BatchInsert = 4,
     BatchMove = 5,
     UpdateElements = 6,
+    StepVersion = 7,
 }
 
 function binaryDropLeq<T extends { version: number }>(arr: T[], minAckVersion: number): void {
@@ -510,6 +511,7 @@ export class LinkArrayReplicator<T extends object> implements IReplicator {
     private structuralHistory: LinkStructuralTickLog[] = [];
     private earliestRetainedVersion: number = 0;
     private lastChangeVersion: number = 0;
+    private lastAppliedStructuralVersion: number = 0;
 
     constructor(target: T[], elementCtor: Constructor<T>, registry: TypeRegistry = globalTypeRegistry) {
         if (!Array.isArray(target)) {
@@ -656,7 +658,7 @@ export class LinkArrayReplicator<T extends object> implements IReplicator {
                 elems[i] = this.createElementReplicator(elem).buildFullSnapshot(ctx);
             }
         }
-        return [ArrayOp.ResetFull, elems];
+        return [ArrayOp.ResetFull, elems, this.lastChangeVersion];
     }
 
     public buildDiff(fromVersion: number, toVersion: number, ctx: DiffFilterContext): any | null {
@@ -669,20 +671,23 @@ export class LinkArrayReplicator<T extends object> implements IReplicator {
 
         const ops: any[] = [];
 
-        // Replay structural ops in (fromVersion, toVersion]
+        // Replay structural ops in (fromVersion, toVersion], prefixed by StepVersion sentinel for idempotency
         for (let i = 0; i < this.structuralHistory.length; i++) {
             const entry = this.structuralHistory[i];
             if (entry.version <= fromVersion) continue;
             if (entry.version > toVersion) break;
 
-            if (entry.deletes.length > 0) {
-                ops.push([ArrayOp.BatchDelete, entry.deletes.slice()]);
-            }
-            if (entry.moves.length > 0) {
-                ops.push([ArrayOp.BatchMove, entry.moves.map(([f, t]) => [f, t])]);
-            }
-            if (entry.inserts.length > 0) {
-                ops.push([ArrayOp.BatchInsert, entry.inserts.slice()]);
+            if (entry.deletes.length > 0 || entry.moves.length > 0 || entry.inserts.length > 0) {
+                ops.push([ArrayOp.StepVersion, entry.version]);
+                if (entry.deletes.length > 0) {
+                    ops.push([ArrayOp.BatchDelete, entry.deletes.slice()]);
+                }
+                if (entry.moves.length > 0) {
+                    ops.push([ArrayOp.BatchMove, entry.moves.map(([f, t]) => [f, t])]);
+                }
+                if (entry.inserts.length > 0) {
+                    ops.push([ArrayOp.BatchInsert, entry.inserts.slice()]);
+                }
             }
         }
 
@@ -720,6 +725,9 @@ export class LinkArrayReplicator<T extends object> implements IReplicator {
 
         if (diff[0] === ArrayOp.ResetFull) {
             const elems: any[] = Array.isArray(diff[1]) ? diff[1] : [];
+            if (typeof diff[2] === 'number' && diff[2] >= 0) {
+                this.lastAppliedStructuralVersion = diff[2];
+            }
             this.target.length = 0;
             this.slots.length = 0;
             const resetCtx: ApplyContext = { ...ctx, isResetFull: true };
@@ -735,11 +743,27 @@ export class LinkArrayReplicator<T extends object> implements IReplicator {
             return;
         }
 
-        for (let i = 0; i < diff.length; i++) {
-            const op = diff[i];
+        this.applyOpList(diff, ctx);
+    }
+
+    private applyOpList(opsList: any[], ctx: ApplyContext): void {
+        let skipCurrentStep = false;
+        for (let i = 0; i < opsList.length; i++) {
+            const op = opsList[i];
             if (!Array.isArray(op) || op.length === 0) continue;
             switch (op[0]) {
+                case ArrayOp.StepVersion: {
+                    const stepVer = op[1] as number;
+                    if (stepVer <= this.lastAppliedStructuralVersion) {
+                        skipCurrentStep = true;
+                    } else {
+                        skipCurrentStep = false;
+                        this.lastAppliedStructuralVersion = stepVer;
+                    }
+                    break;
+                }
                 case ArrayOp.BatchDelete: {
+                    if (skipCurrentStep) break;
                     const indices = op[1] as number[];
                     for (let j = 0; j < indices.length; j++) {
                         const idx = indices[j];
@@ -751,6 +775,7 @@ export class LinkArrayReplicator<T extends object> implements IReplicator {
                     break;
                 }
                 case ArrayOp.BatchMove: {
+                    if (skipCurrentStep) break;
                     const moves = op[1] as Array<[number, number]>;
                     for (let j = 0; j < moves.length; j++) {
                         const [fromIdx, toIdx] = moves[j];
@@ -764,6 +789,7 @@ export class LinkArrayReplicator<T extends object> implements IReplicator {
                     break;
                 }
                 case ArrayOp.BatchInsert: {
+                    if (skipCurrentStep) break;
                     const indices = op[1] as number[];
                     for (let j = 0; j < indices.length; j++) {
                         const idx = indices[j];

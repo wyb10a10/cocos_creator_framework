@@ -35,6 +35,7 @@ export type PendingChannelOp =
           kind: 'diff';
           serverTick: number;
           arrivalOrder: number;
+          conditionEpoch: number;
           diffs?: Record<number, any>;
           unreliableRpcs?: UnreliableRpcOp[];
       }
@@ -66,6 +67,8 @@ export class ClientActorChannel {
     public spawnEpoch: number = 0;
     public conditionEpoch: number = 0;
     public lastResetEpoch: number = 0;
+    public lastAppliedTick: number = 0;
+    public expectedLayoutHash?: number;
     public ownerConnId: number = 0;
     public parentNetId: number = 0;
     public prefabKey: string = '';

@@ -144,9 +144,10 @@ export class SyncUI extends Component {
             throw new Error(`Node "${node.name}" is missing a NetIdentity / NodeSync component`);
         }
         const prefabKey =
-            opts?.prefabKey ??
-            identity.prefabKey ??
-            (identity instanceof NodeSync ? identity.prefabPath : '');
+            opts?.prefabKey ||
+            identity.prefabKey ||
+            (identity instanceof NodeSync ? identity.prefabPath : '') ||
+            identity.node.name;
         return this.serverWorld.spawnServerEntity(identity, {
             ...opts,
             prefabKey,

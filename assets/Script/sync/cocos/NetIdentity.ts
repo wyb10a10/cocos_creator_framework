@@ -142,6 +142,10 @@ export class NetIdentity extends Component implements INetEntity {
         return this._entityReplicator?.getLastChangeVersion() ?? 0;
     }
 
+    public getLayoutHash(): number {
+        return this.ensureReplicator().layoutHash;
+    }
+
     public getRpcMeta(compIndex: number, rpcIndex: number): RpcMeta | undefined {
         return this.ensureReplicator().getRpcMeta(compIndex, rpcIndex);
     }

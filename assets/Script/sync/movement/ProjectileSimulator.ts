@@ -287,6 +287,10 @@ export class ProjectileWorldSimulator {
         return this.projectiles.size;
     }
 
+    public get remainingAccumSec(): number {
+        return this.accumSec;
+    }
+
     public getProjectile(bulletId: number): ActiveProjectile | undefined {
         return this.projectiles.get(bulletId);
     }

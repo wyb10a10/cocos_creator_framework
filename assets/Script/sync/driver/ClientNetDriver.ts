@@ -73,6 +73,8 @@ export class ClientNetDriver {
     private _connected: boolean = false;
     private _handshaked: boolean = false;
     private _syncedServerTimeMs: number = 0;
+    private _clockInitialized: boolean = false;
+    private _smoothedDriftMs: number = 0;
     private clientTimeMs: number = 0;
     private lastSentAckSeq: number = 0;
     private lastSentAckBitfield: number = 0;
@@ -154,8 +156,11 @@ export class ClientNetDriver {
 
     public tick(dtMs: number): void {
         this.clientTimeMs += dtMs;
-        if (this._handshaked) {
-            this._syncedServerTimeMs += dtMs;
+        if (this._handshaked && dtMs > 0) {
+            const rate = Math.max(0.92, Math.min(1.08, 1 + this._smoothedDriftMs * 0.0025));
+            const advance = dtMs * rate;
+            this._syncedServerTimeMs += advance;
+            this._smoothedDriftMs -= advance - dtMs;
             this.world.serverTimeMs = this._syncedServerTimeMs;
         }
 
@@ -222,6 +227,8 @@ export class ClientNetDriver {
             this._handshaked = false;
             this._localConnId = 0;
             this._syncedServerTimeMs = 0;
+            this._clockInitialized = false;
+            this._smoothedDriftMs = 0;
             this.seqWindow.reset();
             this.lastSentAckSeq = 0;
             this.lastSentAckBitfield = 0;
@@ -264,6 +271,8 @@ export class ClientNetDriver {
         this._localConnId = pkt.assignedConnId;
         this._handshaked = true;
         this._syncedServerTimeMs = pkt.serverTimeMs;
+        this._clockInitialized = true;
+        this._smoothedDriftMs = 0;
         this.world.serverTimeMs = pkt.serverTimeMs;
         this.onHandshakeAccepted?.(this._localConnId);
     }
@@ -364,9 +373,21 @@ export class ClientNetDriver {
         if (serverTick > this.world.worldTick) {
             this.world.worldTick = serverTick;
         }
-        if (serverTimeMs > this._syncedServerTimeMs) {
+        if (!this._clockInitialized) {
             this._syncedServerTimeMs = serverTimeMs;
             this.world.serverTimeMs = serverTimeMs;
+            this._clockInitialized = true;
+            this._smoothedDriftMs = 0;
+            return;
+        }
+        const drift = serverTimeMs - this._syncedServerTimeMs;
+        if (Math.abs(drift) > 500) {
+            this._syncedServerTimeMs = serverTimeMs;
+            this.world.serverTimeMs = serverTimeMs;
+            this._smoothedDriftMs = 0;
+        } else {
+            // Smooth PLL clock filter: absorb packet arrival jitter without instant time jumps
+            this._smoothedDriftMs = this._smoothedDriftMs * 0.8 + drift * 0.2;
         }
     }
 

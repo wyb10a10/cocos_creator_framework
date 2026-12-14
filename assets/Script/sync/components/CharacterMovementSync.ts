@@ -21,6 +21,7 @@ import { NetRole } from '../driver/INetEntity';
 import {
     ArenaCollision,
     ArenaMapLike,
+    resolveCircleMove,
 } from '../movement/ArenaCollision';
 import {
     AuthorityInputQueue,
@@ -77,7 +78,7 @@ export class CharacterMovementSync extends NetBehavior {
     public knockbackFriction: number = 3.0;
 
     @property
-    public interpDelayMs: number = 100;
+    public interpDelayMs: number = 120;
 
     @property
     public maxExtrapolateMs: number = 150;
@@ -177,6 +178,8 @@ export class CharacterMovementSync extends NetBehavior {
     private _logicalX: number = 0;
     private _logicalY: number = 0;
     private _logicalZ: number = 0;
+    private _subTickOffsetX: number = 0;
+    private _subTickOffsetZ: number = 0;
     private _velX: number = 0;
     private _velZ: number = 0;
     private _yaw: number = 0;
@@ -255,6 +258,8 @@ export class CharacterMovementSync extends NetBehavior {
         const snap = this.readAuthSnapshot();
         this.visualErrorOffsetX = 0;
         this.visualErrorOffsetZ = 0;
+        this._subTickOffsetX = 0;
+        this._subTickOffsetZ = 0;
         this._predAccumSec = 0;
         this.syncVisualRootPosition();
 
@@ -393,10 +398,30 @@ export class CharacterMovementSync extends NetBehavior {
 
     public getVisualPosition(): Vec3Like {
         return {
-            x: this._logicalX + this.visualErrorOffsetX,
+            x: this._logicalX + this._subTickOffsetX + this.visualErrorOffsetX,
             y: this._logicalY,
-            z: this._logicalZ + this.visualErrorOffsetZ,
+            z: this._logicalZ + this._subTickOffsetZ + this.visualErrorOffsetZ,
         };
+    }
+
+    /**
+     * Computes a collision-safe sub-tick visual position for server-pane 60/120Hz rendering
+     * without mutating authoritative logical coordinates.
+     */
+    public getServerSubTickVisualPosition(remSec: number): Vec3Like {
+        const clampedRem = Math.max(0, Math.min(0.06, remSec));
+        if (clampedRem <= 1e-5 || (Math.abs(this._velX) < 1e-4 && Math.abs(this._velZ) < 1e-4)) {
+            return { x: this._logicalX, y: this._logicalY, z: this._logicalZ };
+        }
+        const sub = resolveCircleMove(
+            this._logicalX,
+            this._logicalZ,
+            this._velX * clampedRem,
+            this._velZ * clampedRem,
+            this.radius,
+            this.arena
+        );
+        return { x: sub.posX, y: this._logicalY, z: sub.posZ };
     }
 
     public getAuthoritativePosition(): Vec3Like {
@@ -442,17 +467,34 @@ export class CharacterMovementSync extends NetBehavior {
     private stepAuthority(dtSec: number): void {
         const params = this.getMoveParams();
         const ownerConnId = this.netIdentity?.ownerConnId ?? 0;
+        const worldTime = this.getWorldServerTimeMs();
+        const force = this._forceSyncNextTick;
+        this._forceSyncNextTick = false;
 
         let state: MoveStateSnapshot;
         if (ownerConnId > 0) {
             const res = this.authQueue.tick(dtSec * 1000, params, this.arena);
+            const didStep = res.stepsExecuted > 0 || res.autonomousStepsExecuted > 0;
             state = res.state;
+
+            if (!didStep && !force && state.moveMode !== MoveMode.Idle) {
+                // Moving client's next input packet hasn't arrived on this server tick due to jitter:
+                // do NOT emit a fake stationary snapshot with advanced timestamp (which causes
+                // remote SnapshotInterpolator to slam on the brakes and then lunge 2x!).
+                return;
+            }
+
+            if (!didStep || state.moveMode === MoveMode.Idle) {
+                state.serverTimeMs = worldTime;
+            } else if (Math.abs(worldTime - state.serverTimeMs) > 180) {
+                // Prevent long-term clock drift while preserving exact dt proportionality per step
+                state.serverTimeMs = worldTime;
+            }
         } else {
-            // AI / server-controlled entity (e.g. NavAgentSync monster)
-            this._aiAccumSec += dtSec;
-            let steps = 0;
-            while (this._aiAccumSec + 1e-9 >= FIXED_MOVE_DT && steps < 6) {
-                this._aiAccumSec -= FIXED_MOVE_DT;
+            // AI / server-controlled entity: divide dtSec evenly so velocity is 100% uniform every tick
+            const subSteps = Math.max(1, Math.min(6, Math.ceil(dtSec / FIXED_MOVE_DT)));
+            const subDt = dtSec / subSteps;
+            for (let s = 0; s < subSteps; s++) {
                 this.authQueue.stepServerAutonomous(
                     this._aiDriveDirX,
                     this._aiDriveDirZ,
@@ -460,18 +502,12 @@ export class CharacterMovementSync extends NetBehavior {
                     this._aiDriveFlags,
                     params,
                     this.arena,
-                    FIXED_MOVE_DT
+                    subDt
                 );
-                steps++;
             }
             state = this.authQueue.state;
+            state.serverTimeMs = worldTime;
         }
-
-        const worldTime = this.getWorldServerTimeMs();
-        state.serverTimeMs = worldTime;
-
-        const force = this._forceSyncNextTick;
-        this._forceSyncNextTick = false;
 
         this.writeAuthFieldsFromState(state, force);
         this.applyLocalReadout(state);
@@ -545,11 +581,56 @@ export class CharacterMovementSync extends NetBehavior {
         if (Math.abs(this.visualErrorOffsetZ) < 1e-4) this.visualErrorOffsetZ = 0;
 
         const cur = this.prediction.state;
+
+        // Sub-tick render smoothing across arbitrary 60/120/240Hz refresh rates:
+        // Keeps discrete 30Hz prediction 100% deterministic while eliminating 0-delta freeze frames!
+        const remSec = Math.max(0, Math.min(FIXED_MOVE_DT, this._predAccumSec));
+        if (cur.moveMode === MoveMode.Stunned || remSec <= 1e-6) {
+            this._subTickOffsetX = 0;
+            this._subTickOffsetZ = 0;
+        } else if (cur.moveMode === MoveMode.Dashing || cur.moveMode === MoveMode.ForcedKnockback) {
+            const sub = resolveCircleMove(
+                cur.posX,
+                cur.posZ,
+                cur.velX * remSec,
+                cur.velZ * remSec,
+                this.radius,
+                this.arena
+            );
+            this._subTickOffsetX = sub.actualDeltaX;
+            this._subTickOffsetZ = sub.actualDeltaZ;
+        } else {
+            const inLen = Math.hypot(this._localMoveDirX, this._localMoveDirZ);
+            if (inLen > 1e-4) {
+                const scale = inLen > 1 ? 1 / inLen : 1;
+                const desVx = this._localMoveDirX * scale * this.moveSpeed;
+                const desVz = this._localMoveDirZ * scale * this.moveSpeed;
+                const sub = resolveCircleMove(
+                    cur.posX,
+                    cur.posZ,
+                    desVx * remSec,
+                    desVz * remSec,
+                    this.radius,
+                    this.arena
+                );
+                this._subTickOffsetX = sub.actualDeltaX;
+                this._subTickOffsetZ = sub.actualDeltaZ;
+            } else {
+                this._subTickOffsetX = 0;
+                this._subTickOffsetZ = 0;
+            }
+        }
+
         this.applyLocalReadout(cur);
         this.applyNodeTransform(cur.posX, cur.posY, cur.posZ, cur.yaw);
         this.syncVisualRootPosition();
         this.updateAnimationState(
-            deriveMoveAnimState(cur.velX, cur.velZ, cur.moveMode, Boolean(cur.isAiming))
+            deriveMoveAnimState(
+                cur.velX || this._subTickOffsetX,
+                cur.velZ || this._subTickOffsetZ,
+                cur.moveMode,
+                Boolean(cur.isAiming)
+            )
         );
     }
 
@@ -683,7 +764,11 @@ export class CharacterMovementSync extends NetBehavior {
 
     private syncVisualRootPosition(): void {
         if (this.visualRoot && this.visualRoot.isValid) {
-            this.visualRoot.setPosition(this.visualErrorOffsetX, 0, this.visualErrorOffsetZ);
+            this.visualRoot.setPosition(
+                this._subTickOffsetX + this.visualErrorOffsetX,
+                0,
+                this._subTickOffsetZ + this.visualErrorOffsetZ
+            );
         }
     }
 

@@ -610,7 +610,10 @@ export class ArcheroRoomController {
             if (hero) {
                 const move = node.getComponent(CharacterMovementSync);
                 const logical = move?.getLogicalPosition() ?? { x: 0, y: 0, z: 0 };
-                const visual = move?.getVisualPosition() ?? logical;
+                const visual =
+                    pane === 'server'
+                        ? (move?.getServerSubTickVisualPosition(this.serverAccumSec) ?? logical)
+                        : (move?.getVisualPosition() ?? logical);
                 const auth = move?.getAuthoritativePosition() ?? logical;
                 heroes.push({
                     netId: id.netId,
@@ -646,7 +649,10 @@ export class ArcheroRoomController {
             if (monster) {
                 const move = node.getComponent(CharacterMovementSync);
                 const nav = node.getComponent(NavAgentSync);
-                const pos = move?.getLogicalPosition() ?? { x: 0, y: 0, z: 0 };
+                const pos =
+                    pane === 'server'
+                        ? (move?.getServerSubTickVisualPosition(this.serverAccumSec) ?? { x: 0, y: 0, z: 0 })
+                        : (move?.getLogicalPosition() ?? { x: 0, y: 0, z: 0 });
                 monsters.push({
                     netId: id.netId,
                     x: pos.x,
@@ -665,14 +671,18 @@ export class ArcheroRoomController {
             const projMgr = node.getComponent(ProjectileSyncManager);
             if (projMgr) {
                 const active = projMgr.getActiveProjectiles();
+                const projRemSec =
+                    pane === 'server'
+                        ? this.serverAccumSec + projMgr.getSimulator().remainingAccumSec
+                        : projMgr.getSimulator().remainingAccumSec;
                 for (let i = 0; i < active.length; i++) {
                     const p = active[i];
                     projectiles.push({
                         bulletId: p.bulletId,
                         logicalX: p.posX,
                         logicalZ: p.posZ,
-                        visualX: p.posX + p.visualOffsetX,
-                        visualZ: p.posZ + p.visualOffsetZ,
+                        visualX: p.posX + p.visualOffsetX + p.velX * projRemSec,
+                        visualZ: p.posZ + p.visualOffsetZ + p.velZ * projRemSec,
                         velX: p.velX,
                         velZ: p.velZ,
                         radius: p.radius,

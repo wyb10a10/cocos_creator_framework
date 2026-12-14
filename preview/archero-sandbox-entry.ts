@@ -78,7 +78,7 @@ export async function mountArcheroSandbox(): Promise<ArcheroSandboxHandle> {
     const arena = createDefaultArcheroArena();
     const room = new ArcheroRoomController({
         clientCount: 2,
-        serverTickHz: 20,
+        serverTickHz: 30,
         initialMonsterCount: 3,
         autoRespawnWave: true,
         arena,
@@ -368,16 +368,19 @@ export async function mountArcheroSandbox(): Promise<ArcheroSandboxHandle> {
     const srvBadge = doc.getElementById('badge-server');
     const c2Badge = doc.getElementById('badge-client2');
 
-    // ── Canvas rendering helper ──────────────────────────────────────────────
-    const renderPane = (
-        canvas: HTMLCanvasElement | null,
-        snapshot: WorldRenderSnapshot,
-        trailTracker: PaneTrailTracker
-    ): void => {
+    // ── Cached Canvas Geometry (eliminates 60FPS forced synchronous DOM reflow!) ──
+    interface CachedCanvasMetrics {
+        ctx: CanvasRenderingContext2D;
+        cssW: number;
+        cssH: number;
+        dpr: number;
+    }
+    const canvasMetrics = new WeakMap<HTMLCanvasElement, CachedCanvasMetrics>();
+
+    const syncCanvasMetrics = (canvas: HTMLCanvasElement | null): void => {
         if (!canvas) return;
         const ctx = canvas.getContext('2d');
         if (!ctx) return;
-
         const dpr = Math.min(2, window.devicePixelRatio || 1);
         const cssW = canvas.clientWidth || 420;
         const cssH = canvas.clientHeight || 315;
@@ -387,6 +390,39 @@ export async function mountArcheroSandbox(): Promise<ArcheroSandboxHandle> {
             canvas.width = targetW;
             canvas.height = targetH;
         }
+        canvasMetrics.set(canvas, { ctx, cssW, cssH, dpr });
+    };
+
+    const refreshAllCanvasMetrics = (): void => {
+        syncCanvasMetrics(c1Canvas);
+        syncCanvasMetrics(srvCanvas);
+        syncCanvasMetrics(c2Canvas);
+    };
+    refreshAllCanvasMetrics();
+
+    let resizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+        resizeObserver = new ResizeObserver(() => refreshAllCanvasMetrics());
+        if (c1Canvas) resizeObserver.observe(c1Canvas);
+        if (srvCanvas) resizeObserver.observe(srvCanvas);
+        if (c2Canvas) resizeObserver.observe(c2Canvas);
+    }
+    window.addEventListener('resize', refreshAllCanvasMetrics);
+
+    // ── Canvas rendering helper ──────────────────────────────────────────────
+    const renderPane = (
+        canvas: HTMLCanvasElement | null,
+        snapshot: WorldRenderSnapshot,
+        trailTracker: PaneTrailTracker
+    ): void => {
+        if (!canvas) return;
+        let metrics = canvasMetrics.get(canvas);
+        if (!metrics) {
+            syncCanvasMetrics(canvas);
+            metrics = canvasMetrics.get(canvas);
+            if (!metrics) return;
+        }
+        const { ctx, cssW, cssH, dpr } = metrics;
 
         ctx.save();
         ctx.scale(dpr, dpr);
@@ -615,7 +651,14 @@ export async function mountArcheroSandbox(): Promise<ArcheroSandboxHandle> {
         ctx.restore();
     };
 
-    const updateHudAndRender = (): void => {
+    let hudAccumSec = 999; // force initial HUD text render
+    const setTextIfChanged = (el: HTMLElement | null, val: string): void => {
+        if (el && el.textContent !== val) {
+            el.textContent = val;
+        }
+    };
+
+    const updateHudAndRender = (dtSec: number = 0.2): void => {
         const s1 = room.getWorldRenderSnapshot('client1');
         const ss = room.getWorldRenderSnapshot('server');
         const s2 = room.getWorldRenderSnapshot('client2');
@@ -624,33 +667,38 @@ export async function mountArcheroSandbox(): Promise<ArcheroSandboxHandle> {
         renderPane(srvCanvas, ss, trails.server);
         renderPane(c2Canvas, s2, trails.client2);
 
+        hudAccumSec += dtSec;
+        if (hudAccumSec < 0.12) {
+            return;
+        }
+        hudAccumSec = 0;
+
         const tel = room.getTelemetry();
-        if (hudTick) hudTick.textContent = String(tel.serverTick);
-        if (hudBw) hudBw.textContent = `${(tel.bytesPerSec / 1024).toFixed(2)} KB/s`;
-        if (hudArrows) {
-            hudArrows.textContent = `${tel.activeServerProjectiles} / ${tel.activeClient1Projectiles} / ${tel.activeClient2Projectiles}`;
-        }
-        if (hudReconcile) {
-            hudReconcile.textContent = `${tel.hero1ReconcileCount} (ep ${tel.hero1ControlEpoch})`;
-        }
-        if (hudSmooth) hudSmooth.textContent = `${(tel.hero1VisualOffset * 100).toFixed(1)} cm`;
-        if (hudKills) hudKills.textContent = `${tel.totalKills} / ${tel.livingMonsters} alive`;
+        setTextIfChanged(hudTick, String(tel.serverTick));
+        setTextIfChanged(hudBw, `${(tel.bytesPerSec / 1024).toFixed(2)} KB/s`);
+        setTextIfChanged(
+            hudArrows,
+            `${tel.activeServerProjectiles} / ${tel.activeClient1Projectiles} / ${tel.activeClient2Projectiles}`
+        );
+        setTextIfChanged(hudReconcile, `${tel.hero1ReconcileCount} (ep ${tel.hero1ControlEpoch})`);
+        setTextIfChanged(hudSmooth, `${(tel.hero1VisualOffset * 100).toFixed(1)} cm`);
+        setTextIfChanged(hudKills, `${tel.totalKills} / ${tel.livingMonsters} alive`);
 
         const h1 = s1.heroes[0];
         const hs = ss.heroes[0];
         const h2 = s2.heroes[0];
-        if (c1Badge && h1) {
-            c1Badge.textContent = `AutonomousProxy · ${h1.animState} · ep ${h1.controlEpoch}`;
+        if (h1) {
+            setTextIfChanged(c1Badge, `AutonomousProxy · ${h1.animState} · ep ${h1.controlEpoch}`);
         }
-        if (srvBadge && hs) {
-            srvBadge.textContent = `Authority · tick ${tel.serverTick} · ${tel.livingMonsters} mobs`;
+        if (hs) {
+            setTextIfChanged(srvBadge, `Authority · tick ${tel.serverTick} · ${tel.livingMonsters} mobs`);
         }
-        if (c2Badge && h2) {
-            c2Badge.textContent = `SimulatedProxy · 100ms interp · ${h2.animState}`;
+        if (h2) {
+            setTextIfChanged(c2Badge, `SimulatedProxy · 120ms interp · ${h2.animState}`);
         }
     };
 
-    // ── 60FPS RAF loop ───────────────────────────────────────────────────────
+    // ── 60/120FPS RAF loop ───────────────────────────────────────────────────
     let rafId = 0;
     let lastTs = performance.now();
     let stopped = false;
@@ -660,23 +708,25 @@ export async function mountArcheroSandbox(): Promise<ArcheroSandboxHandle> {
         const dtSec = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
         lastTs = ts;
         room.step(dtSec);
-        updateHudAndRender();
+        updateHudAndRender(dtSec);
         rafId = requestAnimationFrame(frame);
     };
 
-    updateHudAndRender();
+    updateHudAndRender(0.2);
     rafId = requestAnimationFrame(frame);
 
     const handle: ArcheroSandboxHandle = {
         room,
         stepFrame: (dtSec: number) => {
             room.step(dtSec);
-            updateHudAndRender();
+            updateHudAndRender(dtSec);
         },
         getTelemetry: () => room.getTelemetry(),
         destroy: () => {
             stopped = true;
             cancelAnimationFrame(rafId);
+            resizeObserver?.disconnect();
+            window.removeEventListener('resize', refreshAllCanvasMetrics);
             window.removeEventListener('keydown', onKeyDown);
             window.removeEventListener('keyup', onKeyUp);
             window.removeEventListener('blur', onBlur);

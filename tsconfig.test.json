@@ -29,6 +29,10 @@
     "assets/Script/example/sync/SyncCube.ts",
     "assets/Script/example/sync/SyncUI.ts",
     "assets/Script/example/archero/**/*.ts",
+    "server/headless/**/*.ts",
+    "server/ArcheroDedicatedRoom.ts",
+    "server/DedicatedServer.ts",
+    "server/start-archero-server.ts",
     "tests/**/*.ts"
   ]
 }

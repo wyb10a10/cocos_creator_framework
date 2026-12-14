@@ -4,12 +4,14 @@
  * Serves `preview/` on 0.0.0.0 with configurable PORT (default 8787) and automatic port fallback.
  */
 
+const { spawn } = require('child_process');
 const fs = require('fs');
 const http = require('http');
 const os = require('os');
 const path = require('path');
 
 const PREVIEW_ROOT = path.resolve(__dirname);
+const REPO_ROOT = path.resolve(__dirname, '..');
 
 const MIME_TYPES = {
     '.html': 'text/html; charset=utf-8',
@@ -126,22 +128,59 @@ function startPreviewServer(preferredPort = Number(process.env.PORT) || 8787, ho
 }
 
 if (require.main === module) {
+    const withDedicatedServer = process.argv.includes('--with-server');
+    let dedicatedChild = null;
+
+    if (withDedicatedServer) {
+        const registerCc = path.join(REPO_ROOT, 'temp', 'test-dist', 'tests', 'mocks', 'register-cc.js');
+        const serverEntry = path.join(REPO_ROOT, 'temp', 'test-dist', 'server', 'start-archero-server.js');
+        if (!fs.existsSync(serverEntry)) {
+            console.error('Dedicated server build output missing. Run "npm run build:server" first.');
+            process.exit(1);
+        }
+        dedicatedChild = spawn(
+            process.execPath,
+            ['--require', registerCc, serverEntry],
+            { cwd: REPO_ROOT, stdio: 'inherit' }
+        );
+        dedicatedChild.on('exit', (code) => {
+            if (code && code !== 0) {
+                console.error(`[demo:live] Dedicated server exited with code ${code}`);
+            }
+        });
+    }
+
     startPreviewServer()
-        .then(({ port }) => {
+        .then(({ server, port }) => {
             const bundlePath = path.join(PREVIEW_ROOT, 'dist', 'archero-sandbox.js');
             const bundleHint = fs.existsSync(bundlePath)
                 ? `(${(fs.statSync(bundlePath).size / 1024).toFixed(1)} KB bundle ready)`
                 : '(WARNING: run "npm run build:demo" to build preview/dist/archero-sandbox.js)';
             console.log('');
-            console.log('Archero State-Sync v2 — 3-Pane Live Multiplayer Sandbox');
+            console.log('Archero State-Sync v2 — Live Multiplayer Sandbox');
             console.log(`  Local:   http://localhost:${port}/`);
             for (const ip of getLanAddresses()) {
                 console.log(`  Network: http://${ip}:${port}/`);
             }
             console.log(`  Bundle:  ${bundleHint}`);
+            if (withDedicatedServer) {
+                console.log(`  Co-op:   Switch header mode to "Live Dedicated Server (WebSocket Co-op)" (ws://localhost:${process.env.WS_PORT || 8788})`);
+            }
             console.log('');
+
+            const shutdown = () => {
+                if (dedicatedChild && !dedicatedChild.killed) {
+                    dedicatedChild.kill('SIGTERM');
+                }
+                server.close(() => process.exit(0));
+            };
+            process.on('SIGINT', shutdown);
+            process.on('SIGTERM', shutdown);
         })
         .catch((err) => {
+            if (dedicatedChild && !dedicatedChild.killed) {
+                dedicatedChild.kill('SIGTERM');
+            }
             console.error('Failed to start preview server:', err);
             process.exit(1);
         });

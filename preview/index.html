@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Archero State-Sync v2 — 3-Pane Live Multiplayer Sandbox</title>
+  <title>Archero State-Sync v2 — Live Multiplayer &amp; WebSocket Co-op Sandbox</title>
   <style>
     :root {
       --bg: #050814;
@@ -14,6 +14,7 @@
       --accent-c1: #38bdf8;
       --accent-srv: #f59e0b;
       --accent-c2: #a78bfa;
+      --accent-live: #10b981;
       --danger: #f43f5e;
       --ok: #22c55e;
     }
@@ -32,6 +33,8 @@
       user-select: none;
     }
 
+    .hidden { display: none !important; }
+
     header {
       display: flex;
       flex-wrap: wrap;
@@ -44,11 +47,18 @@
       border-radius: 10px;
     }
 
+    .title-block {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
     .title-block h1 {
       font-size: 16px;
       font-weight: 700;
       letter-spacing: 0.2px;
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       gap: 8px;
     }
@@ -66,7 +76,42 @@
     .subtitle {
       font-size: 12px;
       color: var(--muted);
-      margin-top: 2px;
+    }
+
+    .mode-switch {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px;
+      background: rgba(15, 23, 42, 0.95);
+      border: 1px solid #334155;
+      border-radius: 10px;
+    }
+
+    .mode-btn {
+      padding: 6px 12px;
+      border-radius: 7px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s, border-color 0.15s;
+    }
+
+    .mode-btn:hover { color: #f8fafc; }
+
+    .mode-btn.active {
+      background: rgba(56, 189, 248, 0.2);
+      border-color: rgba(56, 189, 248, 0.55);
+      color: #e0f2fe;
+    }
+
+    .mode-btn.active.live-mode {
+      background: rgba(16, 185, 129, 0.22);
+      border-color: rgba(16, 185, 129, 0.6);
+      color: #d1fae5;
     }
 
     .telemetry {
@@ -143,6 +188,22 @@
       cursor: pointer;
     }
 
+    .text-input {
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid #334155;
+      background: rgba(15, 23, 42, 0.9);
+      color: #f8fafc;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      user-select: text;
+    }
+
+    .text-input:focus {
+      outline: none;
+      border-color: var(--accent-live);
+    }
+
     .toggle-pill {
       display: inline-flex;
       align-items: center;
@@ -186,10 +247,39 @@
       color: #e0f2fe;
     }
 
+    .btn-live {
+      background: rgba(16, 185, 129, 0.22);
+      border-color: rgba(16, 185, 129, 0.6);
+      color: #d1fae5;
+    }
+
     .btn-danger {
       background: rgba(244, 63, 94, 0.2);
       border-color: rgba(244, 63, 94, 0.6);
       color: #ffe4e6;
+    }
+
+    .status-pill {
+      font-family: ui-monospace, monospace;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid #334155;
+      background: rgba(30, 41, 59, 0.8);
+      color: var(--muted);
+    }
+
+    .status-pill.connected {
+      border-color: rgba(34, 197, 94, 0.6);
+      background: rgba(34, 197, 94, 0.18);
+      color: #bbf7d0;
+    }
+
+    .status-pill.error {
+      border-color: rgba(244, 63, 94, 0.6);
+      background: rgba(244, 63, 94, 0.18);
+      color: #fecdd3;
     }
 
     .panes {
@@ -200,8 +290,17 @@
       min-height: 400px;
     }
 
+    .live-stage {
+      flex: 1;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 290px;
+      gap: 12px;
+      min-height: 460px;
+    }
+
     @media (max-width: 1080px) {
       .panes { grid-template-columns: 1fr; }
+      .live-stage { grid-template-columns: 1fr; }
     }
 
     .pane {
@@ -265,13 +364,50 @@
       color: var(--muted);
       border-top: 1px solid var(--panel-border);
       display: flex;
+      flex-wrap: wrap;
       justify-content: space-between;
       gap: 8px;
       background: rgba(9, 14, 26, 0.85);
     }
 
-    /* On-screen Virtual Joystick overlaid on Client 1 pane */
-    #virtual-joystick {
+    .live-sidebar {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 12px;
+      font-size: 12px;
+    }
+
+    .live-card {
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid var(--panel-border);
+      border-radius: 8px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .live-card h3 {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--muted);
+    }
+
+    .kv-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      font-family: ui-monospace, monospace;
+      font-size: 11px;
+    }
+
+    .kv-row span:first-child { color: var(--muted); }
+    .kv-row span:last-child { color: #f8fafc; font-weight: 600; }
+
+    /* On-screen Virtual Joystick overlaid on active canvas */
+    .virtual-joystick {
       position: absolute;
       left: 18px;
       bottom: 18px;
@@ -288,9 +424,9 @@
       z-index: 5;
     }
 
-    #virtual-joystick:active { cursor: grabbing; }
+    .virtual-joystick:active { cursor: grabbing; }
 
-    #joystick-knob {
+    .joystick-knob {
       width: 40px;
       height: 40px;
       border-radius: 50%;
@@ -319,11 +455,20 @@
     <div class="title-block">
       <h1>
         Archero State-Sync v2 Live Sandbox
-        <span class="title-pill">Real BinaryCodec · 1 Server + 2 Clients</span>
+        <span class="title-pill" id="header-mode-pill">Real BinaryCodec · 1 Server + 2 Clients</span>
       </h1>
-      <div class="subtitle">
+      <div class="subtitle" id="header-subtitle">
         WASD / 方向键 / 拖拽虚拟摇杆走位，松手停步自动锁定最近视线内怪物连射反弹箭，Space 冲刺 (0ms 本地预测)
       </div>
+    </div>
+
+    <div class="mode-switch" role="tablist" aria-label="Sandbox Mode">
+      <button class="mode-btn active" id="btn-mode-loopback" type="button">
+        Local 3-Pane Lab (Loopback)
+      </button>
+      <button class="mode-btn live-mode" id="btn-mode-live" type="button">
+        Live Dedicated Server (WebSocket Co-op)
+      </button>
     </div>
 
     <div class="telemetry">
@@ -355,7 +500,8 @@
   </header>
 
   <section class="controls">
-    <div class="control-group">
+    <!-- Loopback Weak-Network Sliders -->
+    <div class="control-group" id="loopback-net-controls">
       <div class="slider-item">
         <label>RTT Latency <strong id="val-rtt">80 ms</strong></label>
         <input id="slider-rtt" type="range" min="0" max="300" step="5" value="80" />
@@ -370,6 +516,30 @@
       </div>
     </div>
 
+    <!-- Live WebSocket Dedicated Server Connection Bar -->
+    <div class="control-group hidden" id="live-ws-controls">
+      <input
+        id="input-ws-url"
+        class="text-input"
+        type="text"
+        style="width: 220px;"
+        placeholder="ws://localhost:8788"
+        title="Dedicated Server WebSocket URL"
+      />
+      <input
+        id="input-room-id"
+        class="text-input"
+        type="text"
+        style="width: 115px;"
+        placeholder="Room (auto)"
+        title="Optional room ID (leave empty for auto-matchmaking)"
+      />
+      <button class="btn btn-live" id="btn-ws-connect" type="button">Connect</button>
+      <button class="btn" id="btn-ws-disconnect" type="button">Disconnect</button>
+      <span class="status-pill" id="live-status-pill">Disconnected</span>
+    </div>
+
+    <!-- Shared Archero Upgrade Toggles (sent via real @serverRpc in both modes!) -->
     <div class="control-group">
       <label class="toggle-pill"><input id="toggle-front" type="checkbox" /> Double Front Arrow</label>
       <label class="toggle-pill"><input id="toggle-diag" type="checkbox" /> Diagonal Fan Arrows</label>
@@ -377,15 +547,17 @@
       <label class="toggle-pill"><input id="toggle-pierce" type="checkbox" /> Piercing Arrow</label>
     </div>
 
+    <!-- Action buttons -->
     <div class="control-group">
-      <button class="btn btn-primary" id="btn-dash">Dash (Space)</button>
-      <button class="btn" id="btn-spawn-wave">Spawn Monster Wave</button>
-      <button class="btn btn-danger" id="btn-knockback">Force Knockback (controlEpoch)</button>
-      <button class="btn" id="btn-reset">Reset Arena</button>
+      <button class="btn btn-primary" id="btn-dash" type="button">Dash (Space)</button>
+      <button class="btn" id="btn-spawn-wave" type="button">Spawn Monster Wave</button>
+      <button class="btn btn-danger" id="btn-knockback" type="button">Force Knockback (controlEpoch)</button>
+      <button class="btn" id="btn-reset" type="button">Reset Arena</button>
     </div>
   </section>
 
-  <main class="panes">
+  <!-- Mode 1: Local 3-Pane Lab (Loopback) -->
+  <main class="panes" id="loopback-stage">
     <section class="pane">
       <div class="pane-header">
         <div class="pane-title"><span class="dot" style="background: var(--accent-c1)"></span>Client 1 (Local Player)</div>
@@ -393,8 +565,8 @@
       </div>
       <div class="canvas-wrap">
         <canvas id="canvas-client1"></canvas>
-        <div id="virtual-joystick" title="Drag to move Hero 1">
-          <div id="joystick-knob"></div>
+        <div id="virtual-joystick" class="virtual-joystick" title="Drag to move Hero 1">
+          <div id="joystick-knob" class="joystick-knob"></div>
         </div>
         <div class="hint-tag">WASD / Drag Canvas · Space Dash</div>
       </div>
@@ -406,7 +578,7 @@
 
     <section class="pane">
       <div class="pane-header">
-        <div class="pane-title"><span class="dot" style="background: var(--accent-srv)"></span>Dedicated Server (20Hz)</div>
+        <div class="pane-title"><span class="dot" style="background: var(--accent-srv)"></span>Dedicated Server (30Hz)</div>
         <div class="pane-badge" id="badge-server">Authority</div>
       </div>
       <div class="canvas-wrap">
@@ -427,10 +599,63 @@
         <canvas id="canvas-client2"></canvas>
       </div>
       <div class="pane-legend">
-        <span>100ms 快照插值 + 短弧转向</span>
+        <span>120ms 快照插值 + 短弧转向</span>
         <span>固定步长滞后追赶反弹箭</span>
       </div>
     </section>
+  </main>
+
+  <!-- Mode 2: Live Dedicated Server (WebSocket Co-op) -->
+  <main class="live-stage hidden" id="live-stage">
+    <section class="pane">
+      <div class="pane-header">
+        <div class="pane-title">
+          <span class="dot" style="background: var(--accent-live)"></span>
+          Live Co-op Arena (Real Node.js Dedicated Server · BinaryCodec over WebSocket)
+        </div>
+        <div class="pane-badge" id="badge-live">Disconnected</div>
+      </div>
+      <div class="canvas-wrap" style="min-height: 460px;">
+        <canvas id="canvas-live"></canvas>
+        <div id="virtual-joystick-live" class="virtual-joystick" title="Drag to move your Co-op Hero">
+          <div id="joystick-knob-live" class="joystick-knob"></div>
+        </div>
+        <div class="hint-tag">打开第 2/3 个浏览器标签页即可实时同房开黑 · WASD / Drag / Space Dash</div>
+      </div>
+      <div class="pane-legend">
+        <span>P1 青蓝 · P2 翡翠 · P3 紫罗兰 · P4 琥珀 (光环 = 本机 AutonomousProxy)</span>
+        <span>队友 60/120FPS 平滑插值 · 共享怪物波次与反弹箭</span>
+      </div>
+    </section>
+
+    <aside class="pane live-sidebar">
+      <div class="live-card">
+        <h3>Dedicated Server /health</h3>
+        <div class="kv-row"><span>Headless Mode</span><span id="live-health-mode">-</span></div>
+        <div class="kv-row"><span>Tick Rate</span><span id="live-health-hz">-</span></div>
+        <div class="kv-row"><span>Active Conns</span><span id="live-health-conns">0</span></div>
+        <div class="kv-row"><span>Rooms</span><span id="live-health-rooms">0</span></div>
+        <div class="kv-row"><span>Server Kills</span><span id="live-health-kills">0</span></div>
+      </div>
+
+      <div class="live-card">
+        <h3>Local Client Session</h3>
+        <div class="kv-row"><span>Conn ID</span><span id="live-conn-id">-</span></div>
+        <div class="kv-row"><span>Player Slot</span><span id="live-player-slot">-</span></div>
+        <div class="kv-row"><span>Co-op Heroes</span><span id="live-hero-count">0</span></div>
+        <div class="kv-row"><span>Clock Sync</span><span id="live-clock-ms">0 ms</span></div>
+        <div class="kv-row"><span>Reconciles</span><span id="live-reconciles">0</span></div>
+      </div>
+
+      <div class="live-card">
+        <h3>Multi-Tab Co-op Guide</h3>
+        <div style="color: var(--muted); line-height: 1.55; font-size: 11px;">
+          1. 运行 <code style="color:#7dd3fc">npm run server:archero</code>（或 <code style="color:#7dd3fc">npm run demo:live</code>）启动独立 Node.js 权威战斗服。<br />
+          2. 点击上方 <strong>Connect</strong> 连入房间。<br />
+          3. 再打开 1~3 个浏览器标签页或局域网同事设备访问本页并切到 Live 模式，即可看到不同配色的弓箭手同屏并肩走 A 打怪！
+        </div>
+      </div>
+    </aside>
   </main>
 
   <script src="/dist/archero-sandbox.js"></script>

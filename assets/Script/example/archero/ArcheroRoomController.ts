@@ -55,6 +55,7 @@ export interface VisualBurstEffect {
 export interface RenderHeroSnapshot {
     netId: number;
     ownerConnId: number;
+    playerSlot: number;
     isLocal: boolean;
     logicalX: number;
     logicalZ: number;
@@ -618,6 +619,7 @@ export class ArcheroRoomController {
                 heroes.push({
                     netId: id.netId,
                     ownerConnId: id.ownerConnId,
+                    playerSlot: hero.playerSlot || 1,
                     isLocal: move?.isLocalPlayer ?? false,
                     logicalX: logical.x,
                     logicalZ: logical.z,
@@ -1025,6 +1027,90 @@ export class ArcheroRoomController {
         }
         return true;
     }
+}
+
+export function buildArcheroProjectileManagerNode(
+    arena: ArenaCollision,
+    onHitVfx?: (hit: ProjectileHitEvent) => void
+): Node {
+    const node = new Node('ProjectileSyncManager');
+    const id = node.addComponent(NetIdentity);
+    id.prefabKey = PREFAB_PROJECTILE_MANAGER;
+
+    const mgr = node.addComponent(ProjectileSyncManager);
+    mgr.autoStepInUpdate = false;
+    mgr.setArena(arena);
+    if (onHitVfx) {
+        mgr.onHitVfx = onHitVfx;
+    }
+    return node;
+}
+
+export function buildArcheroHeroNode(arena: ArenaCollision): Node {
+    const node = new Node('ArcheroHero');
+    const id = node.addComponent(NetIdentity);
+    id.prefabKey = PREFAB_HERO;
+
+    const visualRoot = new Node('VisualRoot');
+    visualRoot.addComponent(Animation);
+    node.addChild(visualRoot);
+
+    const move = node.addComponent(CharacterMovementSync);
+    move.autoStepInUpdate = false;
+    move.moveSpeed = 6.2;
+    move.radius = 0.45;
+    move.visualRoot = visualRoot;
+    move.setArena(arena);
+
+    node.addComponent(ArcheroHero);
+    return node;
+}
+
+export function buildArcheroMonsterNode(
+    arena: ArenaCollision,
+    pathfinder?: GridPathfinder
+): Node {
+    const node = new Node('ArcheroMonster');
+    const id = node.addComponent(NetIdentity);
+    id.prefabKey = PREFAB_MONSTER;
+
+    const visualRoot = new Node('VisualRoot');
+    visualRoot.addComponent(Animation);
+    node.addChild(visualRoot);
+
+    const move = node.addComponent(CharacterMovementSync);
+    move.autoStepInUpdate = false;
+    move.moveSpeed = 3.1;
+    move.radius = 0.48;
+    move.visualRoot = visualRoot;
+    move.setArena(arena);
+
+    const nav = node.addComponent(NavAgentSync);
+    if (pathfinder) {
+        nav.setPathfinder(pathfinder);
+    }
+
+    node.addComponent(ArcheroMonster);
+    return node;
+}
+
+export function createArcheroClientPrefab(
+    prefabKey: string,
+    arena: ArenaCollision,
+    onHitVfx?: (hit: ProjectileHitEvent) => void
+): Prefab {
+    return new Prefab(prefabKey, () => {
+        if (prefabKey === PREFAB_PROJECTILE_MANAGER) {
+            return buildArcheroProjectileManagerNode(arena, onHitVfx);
+        }
+        if (prefabKey === PREFAB_HERO) {
+            return buildArcheroHeroNode(arena);
+        }
+        if (prefabKey === PREFAB_MONSTER) {
+            return buildArcheroMonsterNode(arena);
+        }
+        throw new Error(`Unknown Archero prefabKey: "${prefabKey}"`);
+    });
 }
 
 function flushMicrotasks(): Promise<void> {

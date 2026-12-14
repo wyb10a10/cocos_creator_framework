@@ -19,8 +19,11 @@
   "scripts": {
     "check:core": "tsc -p tsconfig.core.json --noEmit",
     "build:test": "tsc -p tsconfig.test.json",
+    "build:server": "tsc -p tsconfig.test.json",
     "build:demo": "esbuild preview/archero-sandbox-entry.ts --bundle --format=iife --target=es2020 --tsconfig=tsconfig.test.json --alias:cc=./tests/mocks/cc-stub.ts --outfile=preview/dist/archero-sandbox.js",
+    "server:archero": "npm run build:server && node --require ./temp/test-dist/tests/mocks/register-cc.js ./temp/test-dist/server/start-archero-server.js",
     "demo:archero": "npm run build:demo && node preview/serve-preview.js",
+    "demo:live": "npm run build:server && npm run build:demo && node preview/serve-preview.js --with-server",
     "test": "rm -rf temp/test-dist && tsc -p tsconfig.test.json && node --require ./temp/test-dist/tests/mocks/register-cc.js --test \"temp/test-dist/tests/**/*.test.js\""
   }
 }

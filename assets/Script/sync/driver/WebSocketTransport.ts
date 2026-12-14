@@ -1,10 +1,17 @@
 /**
  * Production WebSocket transport (Server & Client) with application-layer
  * backpressure coalescing for UnreliableSequenced frames (Spec §6.5).
+ *
+ * Dual-environment support:
+ * - Browser / Cocos Web runtime: `WebSocketTransportClient` uses native `window.WebSocket`
+ *   with `binaryType = 'arraybuffer'` without bundling Node's `'ws'` package.
+ * - Node.js runtime: `WebSocketTransportServer` and `WebSocketTransportClient` lazily load `'ws'`.
+ *
  * Zero engine ('cc') dependencies.
  */
 
-import WebSocket, { RawData, WebSocketServer } from 'ws';
+import type { IncomingMessage, Server as HttpServer } from 'http';
+import type { RawData, WebSocket as WsSocket, WebSocketServer as WsServer } from 'ws';
 import { SendReliability } from '../core/Types';
 import { ITransportClient, ITransportServer } from './ITransport';
 
@@ -18,35 +25,86 @@ export interface WebSocketTransportOptions {
 
 export interface WebSocketServerStartOptions {
     host?: string;
-    port: number;
+    port?: number;
+    /** Attach the WebSocket upgrade handler to an existing Node HTTP server (e.g. sharing port 8788 with /health). */
+    server?: HttpServer;
+    path?: string;
 }
 
 export interface WebSocketClientConnectOptions {
     url: string;
 }
 
+interface SocketLike {
+    readonly readyState: number;
+    readonly bufferedAmount: number;
+    send(data: string | Uint8Array): void;
+    close(code?: number, reason?: string): void;
+}
+
 interface ManagedSocket {
-    ws: WebSocket;
+    ws: SocketLike;
     pendingUnreliable: string | Uint8Array | null;
     coalescedCount: number;
     drainTimer: ReturnType<typeof setInterval> | null;
 }
 
-function normalizeRawData(data: RawData, isBinary: boolean): string | Uint8Array {
+interface BrowserWebSocketLike extends SocketLike {
+    binaryType: string;
+    addEventListener(type: string, listener: (ev: any) => void): void;
+}
+
+interface BrowserWebSocketConstructor {
+    new (url: string): BrowserWebSocketLike;
+}
+
+function getBrowserWebSocketCtor(): BrowserWebSocketConstructor | null {
+    const g = globalThis as any;
+    // Only pick native browser WebSocket when running inside a browser DOM environment
+    // (Node 22+ also exposes globalThis.WebSocket, so check `window` + `document` or absence of `process.versions.node`)
+    const isNode =
+        typeof process !== 'undefined' &&
+        typeof process.versions === 'object' &&
+        typeof process.versions.node === 'string';
+    if (!isNode && typeof g.WebSocket === 'function') {
+        return g.WebSocket as BrowserWebSocketConstructor;
+    }
+    return null;
+}
+
+function loadNodeWs(): typeof import('ws') {
+    const g = globalThis as any;
+    if (g.__wsModuleOverride) {
+        return g.__wsModuleOverride;
+    }
+    if (typeof require !== 'function') {
+        throw new Error('Node "ws" module is unavailable in this environment');
+    }
+    // Computed specifier prevents browser bundlers (esbuild / Cocos) from trying to bundle Node's "ws"
+    const wsModuleId = ['w', 's'].join('');
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    return require(wsModuleId) as typeof import('ws');
+}
+
+function normalizeNodeRawData(data: RawData, isBinary: boolean): string | Uint8Array {
     if (!isBinary) {
         if (typeof data === 'string') return data;
-        if (Buffer.isBuffer(data)) return data.toString('utf8');
-        if (Array.isArray(data)) return Buffer.concat(data).toString('utf8');
-        return Buffer.from(data).toString('utf8');
+        if (typeof Buffer !== 'undefined' && Buffer.isBuffer(data)) return data.toString('utf8');
+        if (Array.isArray(data) && typeof Buffer !== 'undefined') {
+            return Buffer.concat(data).toString('utf8');
+        }
+        return typeof Buffer !== 'undefined'
+            ? Buffer.from(data as ArrayBuffer).toString('utf8')
+            : new TextDecoder().decode(new Uint8Array(data as ArrayBuffer));
     }
-    if (Buffer.isBuffer(data)) {
+    if (typeof Buffer !== 'undefined' && Buffer.isBuffer(data)) {
         return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
     }
-    if (Array.isArray(data)) {
+    if (Array.isArray(data) && typeof Buffer !== 'undefined') {
         const merged = Buffer.concat(data);
         return new Uint8Array(merged.buffer, merged.byteOffset, merged.byteLength);
     }
-    return new Uint8Array(data);
+    return new Uint8Array(data as ArrayBuffer);
 }
 
 function clearDrainTimer(managed: ManagedSocket): void {
@@ -120,11 +178,13 @@ export class WebSocketTransportServer implements ITransportServer {
     public onConnect: (connId: number) => void = () => {};
     public onDisconnect: (connId: number, reason: string) => void = () => {};
     public onMessage: (connId: number, data: string | Uint8Array) => void = () => {};
+    public onConnectionRequest?: (connId: number, req?: IncomingMessage) => void;
 
     public readonly highWaterMarkBytes: number;
     private readonly drainCheckIntervalMs: number;
-    private wss: WebSocketServer | null = null;
+    private wss: WsServer | null = null;
     private readonly clients = new Map<number, ManagedSocket>();
+    private readonly connectionUrls = new Map<number, string>();
     private nextConnId: number = 1;
     private _port: number = 0;
 
@@ -137,11 +197,45 @@ export class WebSocketTransportServer implements ITransportServer {
         return this._port;
     }
 
+    public get activeConnectionCount(): number {
+        return this.clients.size;
+    }
+
+    public getConnectionUrl(connId: number): string {
+        return this.connectionUrls.get(connId) ?? '/';
+    }
+
     public start(options: WebSocketServerStartOptions = { port: 8080 }): Promise<void> {
+        const wsMod = loadNodeWs();
+        const WebSocketServerCtor = wsMod.WebSocketServer;
+
+        if (options.server) {
+            const httpServer = options.server;
+            const wss = new WebSocketServerCtor({
+                server: httpServer,
+                path: options.path,
+            });
+            this.wss = wss;
+
+            const addr = httpServer.address();
+            if (addr && typeof addr === 'object') {
+                this._port = addr.port;
+            }
+
+            wss.on('connection', (ws: WsSocket, req: IncomingMessage) => {
+                const connId = this.nextConnId++;
+                this.connectionUrls.set(connId, req?.url ?? '/');
+                this.onConnectionRequest?.(connId, req);
+                this.registerSocket(connId, ws);
+            });
+            return Promise.resolve();
+        }
+
         return new Promise<void>((resolve, reject) => {
-            const wss = new WebSocketServer({
+            const wss = new WebSocketServerCtor({
                 host: options.host ?? '127.0.0.1',
-                port: options.port,
+                port: options.port ?? 8080,
+                path: options.path,
             });
             this.wss = wss;
 
@@ -156,8 +250,10 @@ export class WebSocketTransportServer implements ITransportServer {
                 reject(err);
             });
 
-            wss.on('connection', (ws) => {
+            wss.on('connection', (ws: WsSocket, req: IncomingMessage) => {
                 const connId = this.nextConnId++;
+                this.connectionUrls.set(connId, req?.url ?? '/');
+                this.onConnectionRequest?.(connId, req);
                 this.registerSocket(connId, ws);
             });
         });
@@ -168,6 +264,7 @@ export class WebSocketTransportServer implements ITransportServer {
             clearDrainTimer(managed);
             managed.pendingUnreliable = null;
             this.clients.delete(connId);
+            this.connectionUrls.delete(connId);
             try {
                 managed.ws.close(1000, 'SERVER_STOPPED');
             } catch {
@@ -199,6 +296,7 @@ export class WebSocketTransportServer implements ITransportServer {
         clearDrainTimer(managed);
         managed.pendingUnreliable = null;
         this.clients.delete(connId);
+        this.connectionUrls.delete(connId);
         try {
             managed.ws.close(1000, reason.slice(0, 120));
         } catch {
@@ -218,11 +316,11 @@ export class WebSocketTransportServer implements ITransportServer {
     }
 
     /** @internal Test helper to attach a mock socket for deterministic backpressure tests. */
-    public attachRawSocketForTest(connId: number, ws: WebSocket): void {
+    public attachRawSocketForTest(connId: number, ws: any): void {
         this.registerSocket(connId, ws);
     }
 
-    private registerSocket(connId: number, ws: WebSocket): void {
+    private registerSocket(connId: number, ws: WsSocket): void {
         const managed: ManagedSocket = {
             ws,
             pendingUnreliable: null,
@@ -232,7 +330,7 @@ export class WebSocketTransportServer implements ITransportServer {
         this.clients.set(connId, managed);
 
         ws.on('message', (raw: RawData, isBinary: boolean) => {
-            this.onMessage(connId, normalizeRawData(raw, isBinary));
+            this.onMessage(connId, normalizeNodeRawData(raw, isBinary));
         });
 
         ws.on('close', (_code: number, reasonBuf: Buffer) => {
@@ -240,6 +338,7 @@ export class WebSocketTransportServer implements ITransportServer {
             clearDrainTimer(managed);
             managed.pendingUnreliable = null;
             this.clients.delete(connId);
+            this.connectionUrls.delete(connId);
             const reason = reasonBuf && reasonBuf.length > 0 ? reasonBuf.toString('utf8') : 'CLOSED';
             this.onDisconnect(connId, reason);
         });
@@ -267,8 +366,89 @@ export class WebSocketTransportClient implements ITransportClient {
     }
 
     public connect(options: WebSocketClientConnectOptions): Promise<void> {
+        const BrowserWs = getBrowserWebSocketCtor();
+        if (BrowserWs) {
+            return this.connectBrowser(BrowserWs, options.url);
+        }
+        return this.connectNode(options.url);
+    }
+
+    private connectBrowser(BrowserWs: BrowserWebSocketConstructor, url: string): Promise<void> {
         return new Promise<void>((resolve, reject) => {
-            const ws = new WebSocket(options.url);
+            const ws = new BrowserWs(url);
+            ws.binaryType = 'arraybuffer';
+
+            const managed: ManagedSocket = {
+                ws,
+                pendingUnreliable: null,
+                coalescedCount: 0,
+                drainTimer: null,
+            };
+            this.managed = managed;
+
+            let settled = false;
+
+            ws.addEventListener('open', () => {
+                if (!settled) {
+                    settled = true;
+                    this.onConnected();
+                    resolve();
+                }
+            });
+
+            ws.addEventListener('message', (ev: any) => {
+                const payload = ev?.data;
+                if (typeof payload === 'string') {
+                    this.onMessage(payload);
+                } else if (payload instanceof ArrayBuffer) {
+                    this.onMessage(new Uint8Array(payload));
+                } else if (ArrayBuffer.isView(payload)) {
+                    this.onMessage(
+                        new Uint8Array(payload.buffer, payload.byteOffset, payload.byteLength)
+                    );
+                } else if (payload && typeof payload.arrayBuffer === 'function') {
+                    void payload.arrayBuffer().then((buf: ArrayBuffer) => {
+                        this.onMessage(new Uint8Array(buf));
+                    });
+                }
+            });
+
+            ws.addEventListener('close', (ev: any) => {
+                clearDrainTimer(managed);
+                managed.pendingUnreliable = null;
+                if (this.managed === managed) {
+                    this.managed = null;
+                }
+                const reason =
+                    typeof ev?.reason === 'string' && ev.reason.length > 0 ? ev.reason : 'CLOSED';
+                if (!settled) {
+                    settled = true;
+                    reject(new Error(`WebSocket closed before open: ${reason}`));
+                } else {
+                    this.onDisconnected(reason);
+                }
+            });
+
+            ws.addEventListener('error', () => {
+                if (!settled) {
+                    settled = true;
+                    clearDrainTimer(managed);
+                    if (this.managed === managed) {
+                        this.managed = null;
+                    }
+                    reject(new Error(`WebSocket connection failed: ${url}`));
+                }
+            });
+        });
+    }
+
+    private connectNode(url: string): Promise<void> {
+        const wsMod = loadNodeWs() as any;
+        const NodeWebSocketCtor: new (u: string) => WsSocket =
+            wsMod.default ?? wsMod.WebSocket ?? wsMod;
+
+        return new Promise<void>((resolve, reject) => {
+            const ws = new NodeWebSocketCtor(url);
             const managed: ManagedSocket = {
                 ws,
                 pendingUnreliable: null,
@@ -286,7 +466,7 @@ export class WebSocketTransportClient implements ITransportClient {
             });
 
             ws.on('message', (raw: RawData, isBinary: boolean) => {
-                this.onMessage(normalizeRawData(raw, isBinary));
+                this.onMessage(normalizeNodeRawData(raw, isBinary));
             });
 
             ws.on('close', (_code: number, reasonBuf: Buffer) => {
@@ -299,7 +479,7 @@ export class WebSocketTransportClient implements ITransportClient {
                 this.onDisconnected(reason);
             });
 
-            ws.on('error', (err) => {
+            ws.on('error', (err: Error) => {
                 if (!settled) {
                     settled = true;
                     clearDrainTimer(managed);

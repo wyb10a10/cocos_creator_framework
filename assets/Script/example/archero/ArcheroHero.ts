@@ -123,6 +123,9 @@ export class ArcheroHero extends NetBehavior {
     @replicated()
     public shotsFired: number = 0;
 
+    @replicated()
+    public playerSlot: number = 1;
+
     // ── Internal combat timers (Authority) ───────────────────────────────────
 
     private windupElapsedMs: number = 0;

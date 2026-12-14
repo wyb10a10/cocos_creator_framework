@@ -13,11 +13,14 @@
   },
   "devDependencies": {
     "@types/node": "^20.14.0",
+    "esbuild": "^0.28.2",
     "typescript": "^5.4.5"
   },
   "scripts": {
     "check:core": "tsc -p tsconfig.core.json --noEmit",
     "build:test": "tsc -p tsconfig.test.json",
+    "build:demo": "esbuild preview/archero-sandbox-entry.ts --bundle --format=iife --target=es2020 --tsconfig=tsconfig.test.json --alias:cc=./tests/mocks/cc-stub.ts --outfile=preview/dist/archero-sandbox.js",
+    "demo:archero": "npm run build:demo && node preview/serve-preview.js",
     "test": "rm -rf temp/test-dist && tsc -p tsconfig.test.json && node --require ./temp/test-dist/tests/mocks/register-cc.js --test \"temp/test-dist/tests/**/*.test.js\""
   }
 }

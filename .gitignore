@@ -66,3 +66,4 @@ quick_gen_project_*_autogen.sh.meta
 .idea/
 .vscode/
 node_modules/
+preview/dist/

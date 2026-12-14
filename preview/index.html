@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Archero State-Sync v2 — 3-Pane Live Multiplayer Sandbox</title>
+  <style>
+    :root {
+      --bg: #050814;
+      --panel: #0d1424;
+      --panel-border: #1e293b;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent-c1: #38bdf8;
+      --accent-srv: #f59e0b;
+      --accent-c2: #a78bfa;
+      --danger: #f43f5e;
+      --ok: #22c55e;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", sans-serif;
+      background: radial-gradient(circle at top, #0f172a 0%, var(--bg) 60%);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      padding: 12px 16px 16px;
+      gap: 10px;
+      user-select: none;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 14px;
+      background: var(--panel);
+      border: 1px solid var(--panel-border);
+      border-radius: 10px;
+    }
+
+    .title-block h1 {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.2px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .title-pill {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.16);
+      color: var(--accent-c1);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+    }
+
+    .subtitle {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .telemetry {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .metric {
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid var(--panel-border);
+      border-radius: 8px;
+      padding: 5px 10px;
+      min-width: 105px;
+    }
+
+    .metric .label {
+      font-size: 10px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .metric .value {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 13px;
+      font-weight: 700;
+      color: #f8fafc;
+      margin-top: 1px;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 14px;
+      background: var(--panel);
+      border: 1px solid var(--panel-border);
+      border-radius: 10px;
+    }
+
+    .control-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .slider-item {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 128px;
+    }
+
+    .slider-item label {
+      font-size: 11px;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .slider-item label strong {
+      color: #f8fafc;
+      font-family: ui-monospace, monospace;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent-c1);
+      cursor: pointer;
+    }
+
+    .toggle-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 8px;
+      background: rgba(30, 41, 59, 0.7);
+      border: 1px solid #334155;
+      font-size: 12px;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+
+    .toggle-pill:hover {
+      border-color: var(--accent-c1);
+    }
+
+    .toggle-pill input {
+      accent-color: #fbbf24;
+      cursor: pointer;
+    }
+
+    .btn {
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: 1px solid #334155;
+      background: #1e293b;
+      color: #f8fafc;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.08s, background 0.15s, border-color 0.15s;
+    }
+
+    .btn:hover { background: #334155; }
+    .btn:active { transform: translateY(1px); }
+
+    .btn-primary {
+      background: rgba(14, 165, 233, 0.22);
+      border-color: rgba(56, 189, 248, 0.6);
+      color: #e0f2fe;
+    }
+
+    .btn-danger {
+      background: rgba(244, 63, 94, 0.2);
+      border-color: rgba(244, 63, 94, 0.6);
+      color: #ffe4e6;
+    }
+
+    .panes {
+      flex: 1;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      min-height: 400px;
+    }
+
+    @media (max-width: 1080px) {
+      .panes { grid-template-columns: 1fr; }
+    }
+
+    .pane {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      background: var(--panel);
+      border: 1px solid var(--panel-border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+
+    .pane-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 12px;
+      background: rgba(15, 23, 42, 0.95);
+      border-bottom: 1px solid var(--panel-border);
+      gap: 8px;
+    }
+
+    .pane-title {
+      font-size: 13px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+
+    .pane-badge {
+      font-family: ui-monospace, monospace;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .canvas-wrap {
+      position: relative;
+      flex: 1;
+      min-height: 320px;
+      background: #090e1a;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+
+    .pane-legend {
+      padding: 6px 12px;
+      font-size: 11px;
+      color: var(--muted);
+      border-top: 1px solid var(--panel-border);
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      background: rgba(9, 14, 26, 0.85);
+    }
+
+    /* On-screen Virtual Joystick overlaid on Client 1 pane */
+    #virtual-joystick {
+      position: absolute;
+      left: 18px;
+      bottom: 18px;
+      width: 104px;
+      height: 104px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(56, 189, 248, 0.16) 0%, rgba(15, 23, 42, 0.65) 70%);
+      border: 2px solid rgba(56, 189, 248, 0.45);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      touch-action: none;
+      cursor: grab;
+      z-index: 5;
+    }
+
+    #virtual-joystick:active { cursor: grabbing; }
+
+    #joystick-knob {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 35%, #7dd3fc, #0284c7);
+      border: 2px solid #e0f2fe;
+      box-shadow: 0 2px 10px rgba(14, 165, 233, 0.55);
+      pointer-events: none;
+    }
+
+    .hint-tag {
+      position: absolute;
+      right: 12px;
+      bottom: 12px;
+      font-size: 10px;
+      color: #94a3b8;
+      background: rgba(15, 23, 42, 0.78);
+      border: 1px solid rgba(51, 65, 85, 0.8);
+      padding: 4px 8px;
+      border-radius: 6px;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="title-block">
+      <h1>
+        Archero State-Sync v2 Live Sandbox
+        <span class="title-pill">Real BinaryCodec · 1 Server + 2 Clients</span>
+      </h1>
+      <div class="subtitle">
+        WASD / 方向键 / 拖拽虚拟摇杆走位，松手停步自动锁定最近视线内怪物连射反弹箭，Space 冲刺 (0ms 本地预测)
+      </div>
+    </div>
+
+    <div class="telemetry">
+      <div class="metric">
+        <div class="label">Server Tick</div>
+        <div class="value" id="hud-tick">0</div>
+      </div>
+      <div class="metric">
+        <div class="label">BinaryCodec</div>
+        <div class="value" id="hud-bw">0.00 KB/s</div>
+      </div>
+      <div class="metric">
+        <div class="label">Arrows (S/C1/C2)</div>
+        <div class="value" id="hud-arrows">0 / 0 / 0</div>
+      </div>
+      <div class="metric">
+        <div class="label">Reconciles</div>
+        <div class="value" id="hud-reconcile">0 (ep 1)</div>
+      </div>
+      <div class="metric">
+        <div class="label">Smooth Offset</div>
+        <div class="value" id="hud-smooth">0.0 cm</div>
+      </div>
+      <div class="metric">
+        <div class="label">Kills / Mobs</div>
+        <div class="value" id="hud-kills">0 / 0</div>
+      </div>
+    </div>
+  </header>
+
+  <section class="controls">
+    <div class="control-group">
+      <div class="slider-item">
+        <label>RTT Latency <strong id="val-rtt">80 ms</strong></label>
+        <input id="slider-rtt" type="range" min="0" max="300" step="5" value="80" />
+      </div>
+      <div class="slider-item">
+        <label>Jitter <strong id="val-jitter">15 ms</strong></label>
+        <input id="slider-jitter" type="range" min="0" max="50" step="1" value="15" />
+      </div>
+      <div class="slider-item">
+        <label>Packet Loss <strong id="val-loss">5%</strong></label>
+        <input id="slider-loss" type="range" min="0" max="25" step="1" value="5" />
+      </div>
+    </div>
+
+    <div class="control-group">
+      <label class="toggle-pill"><input id="toggle-front" type="checkbox" /> Double Front Arrow</label>
+      <label class="toggle-pill"><input id="toggle-diag" type="checkbox" /> Diagonal Fan Arrows</label>
+      <label class="toggle-pill"><input id="toggle-bounce" type="checkbox" checked /> Wall Bounce (x2)</label>
+      <label class="toggle-pill"><input id="toggle-pierce" type="checkbox" /> Piercing Arrow</label>
+    </div>
+
+    <div class="control-group">
+      <button class="btn btn-primary" id="btn-dash">Dash (Space)</button>
+      <button class="btn" id="btn-spawn-wave">Spawn Monster Wave</button>
+      <button class="btn btn-danger" id="btn-knockback">Force Knockback (controlEpoch)</button>
+      <button class="btn" id="btn-reset">Reset Arena</button>
+    </div>
+  </section>
+
+  <main class="panes">
+    <section class="pane">
+      <div class="pane-header">
+        <div class="pane-title"><span class="dot" style="background: var(--accent-c1)"></span>Client 1 (Local Player)</div>
+        <div class="pane-badge" id="badge-client1">AutonomousProxy</div>
+      </div>
+      <div class="canvas-wrap">
+        <canvas id="canvas-client1"></canvas>
+        <div id="virtual-joystick" title="Drag to move Hero 1">
+          <div id="joystick-knob"></div>
+        </div>
+        <div class="hint-tag">WASD / Drag Canvas · Space Dash</div>
+      </div>
+      <div class="pane-legend">
+        <span>实心圆: exp(-15t) 平滑视觉</span>
+        <span>虚线圆: 权威/逻辑鬼影</span>
+      </div>
+    </section>
+
+    <section class="pane">
+      <div class="pane-header">
+        <div class="pane-title"><span class="dot" style="background: var(--accent-srv)"></span>Dedicated Server (20Hz)</div>
+        <div class="pane-badge" id="badge-server">Authority</div>
+      </div>
+      <div class="canvas-wrap">
+        <canvas id="canvas-server"></canvas>
+      </div>
+      <div class="pane-legend">
+        <span>琥珀虚线: 怪物 A* 寻路路径</span>
+        <span>权威碰撞与击退仲裁</span>
+      </div>
+    </section>
+
+    <section class="pane">
+      <div class="pane-header">
+        <div class="pane-title"><span class="dot" style="background: var(--accent-c2)"></span>Client 2 (Remote Observer)</div>
+        <div class="pane-badge" id="badge-client2">SimulatedProxy</div>
+      </div>
+      <div class="canvas-wrap">
+        <canvas id="canvas-client2"></canvas>
+      </div>
+      <div class="pane-legend">
+        <span>100ms 快照插值 + 短弧转向</span>
+        <span>固定步长滞后追赶反弹箭</span>
+      </div>
+    </section>
+  </main>
+
+  <script src="/dist/archero-sandbox.js"></script>
+</body>
+</html>

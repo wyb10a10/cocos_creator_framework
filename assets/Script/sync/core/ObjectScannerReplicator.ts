@@ -4,6 +4,11 @@ import {
     SimpleArrayReplicator,
     StructArrayReplicator,
 } from './containers/ArrayReplicators';
+import {
+    ObjectMapReplicator,
+    SimpleMapReplicator,
+    SimpleSetReplicator,
+} from './containers/SetMapReplicators';
 import { globalTypeRegistry, TypeRegistry } from './TypeRegistry';
 import {
     ApplyContext,
@@ -75,6 +80,30 @@ export function createPropertyReplicator(
                 return new SimpleArrayReplicator(value, propMeta.precision);
             }
             return new LinkArrayReplicator(value, propMeta.elementType as Constructor, registry);
+        }
+        if (propMeta.container === ContainerKind.Set) {
+            if (!(value instanceof Set)) {
+                throw new Error(
+                    `Property "${propMeta.name}" declared ContainerKind.Set but value is not a Set`
+                );
+            }
+            return new SimpleSetReplicator(value, propMeta.precision);
+        }
+        if (propMeta.container === ContainerKind.Map) {
+            if (!(value instanceof Map)) {
+                throw new Error(
+                    `Property "${propMeta.name}" declared ContainerKind.Map but value is not a Map`
+                );
+            }
+            if (!propMeta.elementType) {
+                throw new Error(
+                    `Property "${propMeta.name}" declared ContainerKind.Map without elementType`
+                );
+            }
+            if (isSimpleElementType(propMeta.elementType)) {
+                return new SimpleMapReplicator(value, propMeta.precision);
+            }
+            return new ObjectMapReplicator(value, propMeta.elementType as Constructor, registry);
         }
         const builder = containerBuilders.get(propMeta.container);
         if (!builder) {

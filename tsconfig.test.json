@@ -1,0 +1,25 @@
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "module": "CommonJS",
+    "moduleResolution": "node",
+    "strict": true,
+    "experimentalDecorators": true,
+    "useDefineForClassFields": false,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "outDir": "temp/test-dist",
+    "rootDir": ".",
+    "baseUrl": ".",
+    "paths": {
+      "cc": ["tests/mocks/cc-stub.ts"]
+    }
+  },
+  "include": [
+    "assets/Script/sync/core/**/*.ts",
+    "assets/Script/sync/driver/**/*.ts",
+    "assets/Script/sync/cocos/**/*.ts",
+    "tests/**/*.ts"
+  ]
+}

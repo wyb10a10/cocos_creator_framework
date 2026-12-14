@@ -10,5 +10,14 @@
     "@types/ws": "^8.5.3",
     "http": "^0.0.1-security",
     "ws": "^8.17.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "typescript": "^5.4.5"
+  },
+  "scripts": {
+    "check:core": "tsc -p tsconfig.core.json --noEmit",
+    "build:test": "tsc -p tsconfig.test.json",
+    "test": "rm -rf temp/test-dist && tsc -p tsconfig.test.json && node --require ./temp/test-dist/tests/mocks/register-cc.js --test \"temp/test-dist/tests/**/*.test.js\""
   }
 }

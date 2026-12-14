@@ -218,11 +218,12 @@ export class LoopbackHub {
         if (deltaMs < 0) {
             throw new Error(`advanceTime requires deltaMs >= 0 (got ${deltaMs})`);
         }
-        this.nowMs += deltaMs;
+        const targetMs = this.nowMs + deltaMs;
 
-        // Loop because delivering a message may trigger immediate responses with 0 latency
+        // Discrete-event simulation: advance virtual clock to each packet's exact deliverAtMs
+        // so round-trip responses scheduled within the window also deliver accurately.
         let safetyIterations = 0;
-        while (safetyIterations < 1000) {
+        while (safetyIterations < 10000) {
             safetyIterations++;
             this.queue.sort((a, b) => {
                 if (a.deliverAtMs !== b.deliverAtMs) {
@@ -231,11 +232,15 @@ export class LoopbackHub {
                 return a.enqueueOrder - b.enqueueOrder;
             });
 
-            if (this.queue.length === 0 || this.queue[0].deliverAtMs > this.nowMs) {
+            if (this.queue.length === 0 || this.queue[0].deliverAtMs > targetMs) {
                 break;
             }
 
             const pkt = this.queue.shift()!;
+            if (pkt.deliverAtMs > this.nowMs) {
+                this.nowMs = pkt.deliverAtMs;
+            }
+
             const link = this.links.get(pkt.connId);
             if (!link || !link.connected) {
                 continue;
@@ -260,6 +265,10 @@ export class LoopbackHub {
             } else {
                 this.server.onMessage(pkt.connId, pkt.payload);
             }
+        }
+
+        if (targetMs > this.nowMs) {
+            this.nowMs = targetMs;
         }
     }
 

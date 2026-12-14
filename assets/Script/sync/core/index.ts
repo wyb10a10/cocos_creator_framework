@@ -6,3 +6,6 @@ export * from './ObjectScannerReplicator';
 export * from './ObjectTriggerReplicator';
 export * from './containers/ArrayReplicators';
 export * from './containers/SetMapReplicators';
+export * from './PacketTypes';
+export * from './codecs/JsonCodec';
+export * from './codecs/BinaryCodec';

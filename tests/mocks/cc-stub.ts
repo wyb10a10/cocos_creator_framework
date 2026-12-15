@@ -404,6 +404,57 @@ export class Color {
     }
 }
 
+export type Constructor<T = unknown> = new (...args: any[]) => T;
+
+export const _ccLogs: Array<{ level: 'log' | 'warn' | 'error'; args: any[] }> = [];
+
+export function log(...args: any[]): void {
+    _ccLogs.push({ level: 'log', args });
+}
+
+export function warn(...args: any[]): void {
+    _ccLogs.push({ level: 'warn', args });
+}
+
+export function error(...args: any[]): void {
+    _ccLogs.push({ level: 'error', args });
+}
+
+export function isValid(value: any, _strictMode?: boolean): boolean {
+    if (value === null || value === undefined) return false;
+    if (typeof value.isValid === 'boolean') return value.isValid;
+    return true;
+}
+
+export const js = {
+    isChildClassOf(subclass: any, superclass: any): boolean {
+        if (!subclass || !superclass) return false;
+        if (subclass === superclass) return true;
+        if (typeof subclass !== 'function' || typeof superclass !== 'function') return false;
+        return subclass.prototype instanceof superclass;
+    },
+};
+
+export const Layers = {
+    Enum: {
+        DEFAULT: 1 << 0,
+        UI_2D: 1 << 25,
+    },
+};
+
+export namespace __private {
+    export type cocos_core_asset_manager_shared_ProgressCallback = (
+        finished: number,
+        total: number,
+        item?: any
+    ) => void;
+    export type cocos_core_asset_manager_shared_CompleteCallbackWithData<T = any> = (
+        err: Error | null,
+        data: T
+    ) => void;
+    export type cocos_core_asset_manager_shared_IRemoteOptions = Record<string, any>;
+}
+
 export type ComponentConstructor<T extends Component = Component> = abstract new (...args: any[]) => T;
 export type ConcreteComponentConstructor<T extends Component = Component> = new (...args: any[]) => T;
 
@@ -424,6 +475,10 @@ export class Component {
     public lateUpdate?(dt: number): void;
     public onDisable?(): void;
     public onDestroy?(): void;
+
+    public addComponent<T extends Component>(type: ConcreteComponentConstructor<T>): T {
+        return this.node.addComponent(type);
+    }
 
     public getComponent<T extends Component>(type: ComponentConstructor<T>): T | null {
         return this.node ? this.node.getComponent(type) : null;
@@ -492,6 +547,8 @@ export class SkeletalAnimation extends Animation {
 
 export class UITransform extends Component {
     public contentSize: Size = new Size(0, 0);
+    /** @deprecated Legacy 2.x field removed in Creator 3.x */
+    public priority: number = 0;
 
     public setContentSize(sizeOrW: Size | number, h?: number): void {
         if (sizeOrW instanceof Size) {
@@ -501,6 +558,30 @@ export class UITransform extends Component {
         }
     }
 }
+
+export class BlockInputEvents extends Component {}
+
+export class Widget extends Component {
+    public isAlignTop: boolean = false;
+    public isAlignBottom: boolean = false;
+    public isAlignLeft: boolean = false;
+    public isAlignRight: boolean = false;
+    public top: number = 0;
+    public bottom: number = 0;
+    public left: number = 0;
+    public right: number = 0;
+    public updateAlignment(): void {}
+}
+
+export const view = {
+    _visibleSize: new Size(960, 640),
+    getVisibleSize(): Size {
+        return new Size(this._visibleSize.width, this._visibleSize.height);
+    },
+    getCanvasSize(): Size {
+        return new Size(this._visibleSize.width, this._visibleSize.height);
+    },
+};
 
 export class UIOpacity extends Component {
     public opacity: number = 255;
@@ -595,8 +676,11 @@ export class Input {
 export const input = new Input();
 
 export class Node {
+    public static readonly EventType = Input.EventType;
+
     public name: string;
     public uuid: string = allocUuid();
+    public layer: number = Layers.Enum.DEFAULT;
     private _parent: Node | null = null;
     private _children: Node[] = [];
     private _components: Component[] = [];
@@ -895,6 +979,57 @@ export class Node {
         }
     }
 
+    public targetOff(target: any): void {
+        for (const list of this._listeners.values()) {
+            for (let i = list.length - 1; i >= 0; i--) {
+                if (list[i].target === target) {
+                    list.splice(i, 1);
+                }
+            }
+        }
+    }
+
+    public listenerCount(type: string): number {
+        return this._listeners.get(type)?.length ?? 0;
+    }
+
+    public insertChild(child: Node, siblingIndex: number): void {
+        if (child._parent && child._parent !== this) {
+            child.removeFromParent();
+        } else if (child._parent === this) {
+            const cur = this._children.indexOf(child);
+            if (cur >= 0) this._children.splice(cur, 1);
+        }
+        child._parent = this;
+        const clamped = Math.max(0, Math.min(siblingIndex, this._children.length));
+        this._children.splice(clamped, 0, child);
+    }
+
+    public getSiblingIndex(): number {
+        if (!this._parent) return 0;
+        return this._parent._children.indexOf(this);
+    }
+
+    public setSiblingIndex(index: number): void {
+        if (!this._parent) return;
+        const siblings = this._parent._children;
+        const cur = siblings.indexOf(this);
+        if (cur < 0) return;
+        siblings.splice(cur, 1);
+        if (index < 0 || index >= siblings.length) {
+            siblings.push(this);
+        } else {
+            siblings.splice(index, 0, this);
+        }
+    }
+
+    public destroyAllChildren(): void {
+        for (const child of [...this._children]) {
+            child.destroy();
+        }
+        this._children.length = 0;
+    }
+
     public emit(type: string, ...args: any[]): void {
         const list = this._listeners.get(type);
         if (!list) return;
@@ -947,16 +1082,55 @@ export class Node {
     }
 }
 
-export class Prefab {
-    public readonly name: string;
+export class Asset {
+    public name: string;
+    public uuid: string = allocUuid();
+    private _refCount: number = 0;
+    private _isValid: boolean = true;
+
+    constructor(name = 'Asset') {
+        this.name = name;
+    }
+
+    public get refCount(): number {
+        return this._refCount;
+    }
+
+    public get isValid(): boolean {
+        return this._isValid;
+    }
+
+    public addRef(): Asset {
+        this._refCount++;
+        return this;
+    }
+
+    public decRef(autoRelease: boolean = true): Asset {
+        if (this._refCount > 0) {
+            this._refCount--;
+        }
+        if (autoRelease && this._refCount <= 0) {
+            assetManager.releaseAsset(this);
+        }
+        return this;
+    }
+
+    public destroy(): boolean {
+        if (!this._isValid) return false;
+        this._isValid = false;
+        return true;
+    }
+}
+
+export class Prefab extends Asset {
     private readonly _factory: () => Node;
 
     constructor(nameOrFactory: string | (() => Node) = 'Prefab', factory?: () => Node) {
         if (typeof nameOrFactory === 'function') {
-            this.name = 'Prefab';
+            super('Prefab');
             this._factory = nameOrFactory;
         } else {
-            this.name = nameOrFactory;
+            super(nameOrFactory);
             this._factory = factory ?? (() => new Node(nameOrFactory));
         }
     }
@@ -973,36 +1147,229 @@ export function instantiate(prefabOrNode: Prefab | Node): Node {
     return prefabOrNode._cloneForInstantiate();
 }
 
-export const resources = {
-    _registry: new Map<string, any>(),
-    register(path: string, asset: any): void {
-        this._registry.set(path, asset);
-    },
-    clear(): void {
-        this._registry.clear();
-    },
-    load<T = any>(
-        path: string,
-        typeOrCb?: any,
-        maybeCb?: (err: Error | null, asset: T) => void
-    ): void {
-        const cb: ((err: Error | null, asset: T) => void) | undefined =
-            typeof maybeCb === 'function'
-                ? maybeCb
-                : typeof typeOrCb === 'function'
-                  ? typeOrCb
-                  : undefined;
-        const asset = this._registry.get(path);
-        queueMicrotask(() => {
-            if (!cb) return;
-            if (asset === undefined) {
-                cb(new Error(`cc-stub resources.load: asset not found at "${path}"`), undefined as any);
-            } else {
-                cb(null, asset);
+export class StubCache<T> {
+    private _map = new Map<string, T>();
+
+    public get count(): number {
+        return this._map.size;
+    }
+
+    public add(key: string, val: T): T {
+        this._map.set(key, val);
+        return val;
+    }
+
+    public set(key: string, val: T): this {
+        this._map.set(key, val);
+        return this;
+    }
+
+    public get(key: string): T | undefined {
+        return this._map.get(key);
+    }
+
+    public has(key: string): boolean {
+        return this._map.has(key);
+    }
+
+    public remove(key: string): T | undefined {
+        const val = this._map.get(key);
+        this._map.delete(key);
+        return val;
+    }
+
+    public delete(key: string): boolean {
+        return this._map.delete(key);
+    }
+
+    public clear(): void {
+        this._map.clear();
+    }
+}
+
+function parseBundleLoadCallbacks(
+    arg2?: any,
+    arg3?: any,
+    arg4?: any
+): {
+    type: Function | null;
+    onProgress: ((finished: number, total: number, item?: any) => void) | null;
+    onComplete: ((err: Error | null, data: any) => void) | null;
+} {
+    let type: Function | null = null;
+    let onProgress: ((finished: number, total: number, item?: any) => void) | null = null;
+    let onComplete: ((err: Error | null, data: any) => void) | null = null;
+
+    if (arg4 !== undefined) {
+        type = typeof arg2 === 'function' ? arg2 : null;
+        onProgress = typeof arg3 === 'function' ? arg3 : null;
+        onComplete = typeof arg4 === 'function' ? arg4 : null;
+    } else if (arg3 !== undefined) {
+        if (js.isChildClassOf(arg2, Asset)) {
+            type = arg2;
+            onComplete = typeof arg3 === 'function' ? arg3 : null;
+        } else {
+            onProgress = typeof arg2 === 'function' ? arg2 : null;
+            onComplete = typeof arg3 === 'function' ? arg3 : null;
+        }
+    } else if (arg2 !== undefined) {
+        if (js.isChildClassOf(arg2, Asset)) {
+            type = arg2;
+        } else if (typeof arg2 === 'function') {
+            onComplete = arg2;
+        }
+    }
+    return { type, onProgress, onComplete };
+}
+
+export namespace AssetManager {
+    export class Bundle {
+        public readonly name: string;
+        public _registry = new Map<string, any>();
+
+        constructor(name = 'resources') {
+            this.name = name;
+        }
+
+        public register(path: string, asset: any): void {
+            this._registry.set(path, asset);
+            if (asset && typeof asset.uuid === 'string') {
+                assetManager.assets.add(asset.uuid, asset);
             }
-        });
-    },
-};
+        }
+
+        public clear(): void {
+            this._registry.clear();
+        }
+
+        public load<T extends Asset = any>(
+            paths: string,
+            type: Constructor<T> | null,
+            onProgress: ((finished: number, total: number, item?: any) => void) | null,
+            onComplete: ((err: Error | null, data: T) => void) | null
+        ): void;
+        public load<T extends Asset = any>(
+            paths: string[],
+            type: Constructor<T> | null,
+            onProgress: ((finished: number, total: number, item?: any) => void) | null,
+            onComplete: ((err: Error | null, data: T[]) => void) | null
+        ): void;
+        public load<T extends Asset = any>(
+            paths: string | string[],
+            type: Constructor<T> | null,
+            onProgress: ((finished: number, total: number, item?: any) => void) | null,
+            onComplete: ((err: Error | null, data: any) => void) | null
+        ): void;
+        public load<T extends Asset = any>(
+            paths: string,
+            type: Constructor<T> | null,
+            onComplete?: ((err: Error | null, data: T) => void) | null
+        ): void;
+        public load<T extends Asset = any>(
+            paths: string[],
+            type: Constructor<T> | null,
+            onComplete?: ((err: Error | null, data: T[]) => void) | null
+        ): void;
+        public load<T extends Asset = any>(
+            paths: string,
+            onProgress: ((finished: number, total: number, item?: any) => void) | null,
+            onComplete: ((err: Error | null, data: T) => void) | null
+        ): void;
+        public load<T extends Asset = any>(
+            paths: string[],
+            onProgress: ((finished: number, total: number, item?: any) => void) | null,
+            onComplete: ((err: Error | null, data: T[]) => void) | null
+        ): void;
+        public load<T extends Asset = any>(
+            paths: string,
+            onComplete?: ((err: Error | null, data: T) => void) | null
+        ): void;
+        public load<T extends Asset = any>(
+            paths: string[],
+            onComplete?: ((err: Error | null, data: T[]) => void) | null
+        ): void;
+        public load<T = any>(
+            paths: string | string[],
+            typeOrProgressOrCb?: any,
+            progressOrCb?: any,
+            maybeCb?: any
+        ): void {
+            const { onProgress, onComplete } = parseBundleLoadCallbacks(
+                typeOrProgressOrCb,
+                progressOrCb,
+                maybeCb
+            );
+            queueMicrotask(() => {
+                if (Array.isArray(paths)) {
+                    const results: any[] = [];
+                    for (let i = 0; i < paths.length; i++) {
+                        const p = paths[i];
+                        const item = this._registry.get(p);
+                        if (item === undefined) {
+                            onComplete?.(
+                                new Error(`cc-stub ${this.name}.load: asset not found at "${p}"`),
+                                null as any
+                            );
+                            return;
+                        }
+                        if (item && typeof item.uuid === 'string') {
+                            assetManager.assets.add(item.uuid, item);
+                        }
+                        results.push(item);
+                        onProgress?.(i + 1, paths.length, item);
+                    }
+                    onComplete?.(null, results as unknown as T);
+                } else {
+                    const asset = this._registry.get(paths);
+                    if (asset === undefined) {
+                        onComplete?.(
+                            new Error(`cc-stub ${this.name}.load: asset not found at "${paths}"`),
+                            undefined as any
+                        );
+                    } else {
+                        if (asset && typeof asset.uuid === 'string') {
+                            assetManager.assets.add(asset.uuid, asset);
+                        }
+                        onProgress?.(1, 1, asset);
+                        onComplete?.(null, asset);
+                    }
+                }
+            });
+        }
+
+        public loadDir<T = any>(
+            dir: string,
+            typeOrProgressOrCb?: any,
+            progressOrCb?: any,
+            maybeCb?: any
+        ): void {
+            const { type, onProgress, onComplete } = parseBundleLoadCallbacks(
+                typeOrProgressOrCb,
+                progressOrCb,
+                maybeCb
+            );
+            const normalized = dir.replace(/\/+$/, '');
+            const prefix = normalized === '' ? '' : `${normalized}/`;
+            queueMicrotask(() => {
+                const results: any[] = [];
+                for (const [p, item] of this._registry.entries()) {
+                    if (prefix === '' || p === normalized || p.startsWith(prefix)) {
+                        if (!type || item instanceof (type as any)) {
+                            if (item && typeof item.uuid === 'string') {
+                                assetManager.assets.add(item.uuid, item);
+                            }
+                            results.push(item);
+                        }
+                    }
+                }
+                onProgress?.(results.length, results.length);
+                onComplete?.(null, results as unknown as T[]);
+            });
+        }
+    }
+}
+
+export const resources = new AssetManager.Bundle('resources');
 
 export const CCString = String;
 export const CCInteger = Number;
@@ -1080,6 +1447,9 @@ export const gfx = {
 };
 
 export class Director {
+    public static readonly EVENT_BEFORE_SCENE_LAUNCH = 'director_before_scene_launch';
+    public static readonly EVENT_AFTER_SCENE_LAUNCH = 'director_after_scene_launch';
+
     public root: { frameMove(dt: number): void; frameMoveCalls: number } = {
         frameMoveCalls: 0,
         frameMove(_dt: number) {
@@ -1087,14 +1457,57 @@ export class Director {
         },
     };
     private _scene: Node | null = new Node('Scene');
+    private _listeners = new Map<string, Array<{ cb: Function; target?: any }>>();
     public tickCount: number = 0;
+
+    public on(type: string, callback: Function, target?: any): void {
+        let list = this._listeners.get(type);
+        if (!list) {
+            list = [];
+            this._listeners.set(type, list);
+        }
+        list.push({ cb: callback, target });
+    }
+
+    public off(type: string, callback?: Function, target?: any): void {
+        if (!callback) {
+            this._listeners.delete(type);
+            return;
+        }
+        const list = this._listeners.get(type);
+        if (!list) return;
+        for (let i = list.length - 1; i >= 0; i--) {
+            if (list[i].cb === callback && (target === undefined || list[i].target === target)) {
+                list.splice(i, 1);
+            }
+        }
+    }
+
+    public emit(type: string, ...args: any[]): void {
+        const list = this._listeners.get(type);
+        if (!list) return;
+        for (const entry of [...list]) {
+            entry.cb.apply(entry.target, args);
+        }
+    }
 
     public getScene(): Node | null {
         return this._scene;
     }
 
     public runScene(scene: Node): void {
+        this.emit(Director.EVENT_BEFORE_SCENE_LAUNCH, scene);
+        if (this._scene && this._scene !== scene) {
+            this._scene.destroy();
+        }
         this._scene = scene;
+        this.emit(Director.EVENT_AFTER_SCENE_LAUNCH, scene);
+    }
+
+    public loadScene(sceneName: string): boolean {
+        const nextScene = new Node(sceneName);
+        this.runScene(nextScene);
+        return true;
     }
 
     public tick(dt: number): void {
@@ -1125,7 +1538,100 @@ export class Director {
 
 export const director = new Director();
 
+const _bundlesCache = new StubCache<AssetManager.Bundle>();
+_bundlesCache.add('resources', resources);
+
 export const assetManager = {
+    assets: new StubCache<Asset>(),
+    bundles: _bundlesCache,
+    _bundleRegistry: new Map<string, AssetManager.Bundle>(),
+    _remoteRegistry: new Map<string, any>(),
+    registerBundle(name: string, bundle?: AssetManager.Bundle): AssetManager.Bundle {
+        const b = bundle ?? new AssetManager.Bundle(name);
+        this._bundleRegistry.set(name, b);
+        return b;
+    },
+    registerRemote(url: string, asset: any): void {
+        this._remoteRegistry.set(url, asset);
+    },
+    clearAll(): void {
+        this.assets.clear();
+        this._bundleRegistry.clear();
+        this._remoteRegistry.clear();
+        this.bundles.clear();
+        resources.clear();
+        this.bundles.add('resources', resources);
+    },
+    loadBundle: function (
+        this: any,
+        nameOrUrl: string,
+        optionsOrCb?:
+            | Record<string, any>
+            | ((err: Error | null, bundle: AssetManager.Bundle) => void)
+            | null,
+        maybeCb?: (err: Error | null, bundle: AssetManager.Bundle) => void
+    ): void {
+        const cb: ((err: Error | null, bundle: AssetManager.Bundle) => void) | undefined =
+            typeof maybeCb === 'function'
+                ? maybeCb
+                : typeof optionsOrCb === 'function'
+                  ? (optionsOrCb as (err: Error | null, bundle: AssetManager.Bundle) => void)
+                  : undefined;
+        queueMicrotask(() => {
+            const existing = this.bundles.get(nameOrUrl) ?? this._bundleRegistry.get(nameOrUrl);
+            if (!existing) {
+                cb?.(new Error(`cc-stub loadBundle: bundle "${nameOrUrl}" not found`), null as any);
+                return;
+            }
+            this.bundles.add(nameOrUrl, existing);
+            cb?.(null, existing);
+        });
+    } as {
+        (nameOrUrl: string, onComplete?: (err: Error | null, bundle: AssetManager.Bundle) => void): void;
+        (
+            nameOrUrl: string,
+            options: Record<string, any> | null,
+            onComplete?: (err: Error | null, bundle: AssetManager.Bundle) => void
+        ): void;
+    },
+    loadRemote<T extends Asset = Asset>(
+        url: string,
+        optionsOrCb?: Record<string, any> | ((err: Error | null, asset: T) => void) | null,
+        maybeCb?: ((err: Error | null, asset: T) => void) | null
+    ): void {
+        let options: Record<string, any> | null = null;
+        let onComplete: ((err: Error | null, asset: T) => void) | null = null;
+        if (typeof optionsOrCb === 'function') {
+            onComplete = optionsOrCb as (err: Error | null, asset: T) => void;
+        } else {
+            if (optionsOrCb && typeof optionsOrCb === 'object' && !Array.isArray(optionsOrCb)) {
+                options = optionsOrCb;
+            }
+            if (typeof maybeCb === 'function') {
+                onComplete = maybeCb;
+            }
+        }
+        queueMicrotask(() => {
+            if (!onComplete) return;
+            const asset = this._remoteRegistry.get(url);
+            if (asset === undefined) {
+                onComplete(new Error(`cc-stub loadRemote: "${url}" not found`), null as any);
+                return;
+            }
+            if (options && asset && typeof asset === 'object') {
+                (asset as any).__remoteOptions = options;
+            }
+            if (asset && typeof asset.uuid === 'string') {
+                this.assets.add(asset.uuid, asset);
+            }
+            onComplete(null, asset);
+        });
+    },
+    releaseAsset(asset: Asset): void {
+        if (!asset) return;
+        this.assets.remove(asset.uuid);
+        asset.destroy();
+    },
     downloader: {
         _downloaders: {} as Record<string, Function>,
         register(extOrMap: string | Record<string, Function>, handler?: Function): void {

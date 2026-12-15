@@ -1,65 +1,116 @@
-import { ISocket, MessageFunc, NetData } from "./NetInterface";
+import { error, log } from "cc";
+import { ISocket, MessageFunc, NetData, SocketFunc } from "./NetInterface";
 
 /*
 *   WebSocket封装
 *   1. 连接/断开相关接口
 *   2. 网络异常回调
 *   3. 数据发送与接收
-*   
+*
 *   2018-5-14 by 宝爷
 */
 
-type Connected =  (event : any) => void;
-
 export class WebSock implements ISocket {
-    private _ws: WebSocket | null = null;              // websocket对象
+    private _ws: WebSocket | null = null;
 
-    onConnected = null;
-    onMessage = null;
-    onError = null;
-    onClosed = null;
+    public onConnected: SocketFunc | null = null;
+    public onMessage: MessageFunc | null = null;
+    public onError: SocketFunc | null = null;
+    public onClosed: SocketFunc | null = null;
 
-    connect(options: any) {
-        if (this._ws) {
-            if (this._ws.readyState === WebSocket.CONNECTING) {
-                console.log("websocket connecting, wait for a moment...")
-                return false;
+    private detachAndClose(ws: WebSocket, code?: number, reason?: string): void {
+        ws.onopen = null;
+        ws.onmessage = null;
+        ws.onerror = null;
+        ws.onclose = null;
+        try {
+            if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+                ws.close(code, reason);
             }
+        } catch (err) {
+            error(err);
         }
-
-        let url = null;
-        if(options.url) {
-            url = options.url;
-        } else {
-            let ip = options.ip;
-            let port = options.port;
-            let protocol = options.protocol;
-            url = `${protocol}://${ip}:${port}`;    
-        }
-
-        this._ws = new WebSocket(url);
-        this._ws.binaryType = options.binaryType ? options.binaryType : "arraybuffer";
-        this._ws.onmessage = (event) => {
-            let onMessage : MessageFunc = this.onMessage!;
-            onMessage(event.data);
-        };
-        this._ws.onopen = this.onConnected;
-        this._ws.onerror = this.onError;
-        this._ws.onclose = this.onClosed;
-        return true;
     }
 
-    send(buffer: NetData) : number {
-        if (this._ws && this._ws.readyState == WebSocket.OPEN) {
-            this._ws.send(buffer);
-            return 1;
+    public connect(options: any): boolean {
+        if (!options) {
+            return false;
+        }
+        if (this._ws) {
+            if (this._ws.readyState === WebSocket.CONNECTING) {
+                log("websocket connecting, wait for a moment...");
+                return false;
+            }
+            const stale = this._ws;
+            this._ws = null;
+            this.detachAndClose(stale);
+        }
+
+        let url: string;
+        if (options.url) {
+            url = options.url;
+        } else {
+            const host = options.host ?? options.ip;
+            const port = options.port;
+            const protocol = options.protocol ?? "ws";
+            if (!host || port === undefined || port === null) {
+                error("WebSock.connect failed: missing url or host/port");
+                return false;
+            }
+            url = `${protocol}://${host}:${port}`;
+        }
+
+        try {
+            const ws = new WebSocket(url);
+            ws.binaryType = options.binaryType ? options.binaryType : "arraybuffer";
+            ws.onopen = (event) => {
+                if (this._ws !== ws) return;
+                this.onConnected?.(event);
+            };
+            ws.onmessage = (event) => {
+                if (this._ws !== ws) return;
+                this.onMessage?.(event.data);
+            };
+            ws.onerror = (event) => {
+                if (this._ws !== ws) return;
+                this.onError?.(event);
+            };
+            ws.onclose = (event) => {
+                if (this._ws !== ws) return;
+                this._ws = null;
+                ws.onopen = null;
+                ws.onmessage = null;
+                ws.onerror = null;
+                ws.onclose = null;
+                this.onClosed?.(event);
+            };
+            this._ws = ws;
+            return true;
+        } catch (err) {
+            error(err);
+            return false;
+        }
+    }
+
+    public send(buffer: NetData): number {
+        if (this._ws && this._ws.readyState === WebSocket.OPEN) {
+            try {
+                this._ws.send(buffer);
+                return 1;
+            } catch (err) {
+                error(err);
+                return -1;
+            }
         }
         return -1;
     }
 
-    close(code?: number, reason?: string) {
-        if(this._ws) {
-            this._ws.close(code, reason);
+    public close(code?: number, reason?: string): void {
+        if (this._ws) {
+            const ws = this._ws;
+            this._ws = null;
+            this.detachAndClose(ws, code, reason);
+            this.onClosed?.({ code: code ?? 1000, reason: reason ?? "" });
         }
     }
 }

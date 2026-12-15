@@ -19,6 +19,7 @@ class NetTips implements INetworkTips {
                 let node = new Node("@net_tip_label");
                 label = node.addComponent(Label);
                 node.setPosition(winSize.width / 2, winSize.height / 2);
+                scene.addChild(node);
             }    
         }
         return label!;

@@ -1,110 +1,142 @@
 /*
 *   事件管理器，事件的监听、触发、移除
-*   
+*
 *   2018-9-20 by 宝爷
 */
+import { error, log, warn } from "cc";
+
 export type EventManagerCallFunc = (eventName: string, eventData: any) => void;
 
-import { log, warn } from "cc";
-
 interface CallBackTarget {
-    callBack: EventManagerCallFunc,
-    target: any,
+    callBack: EventManagerCallFunc;
+    target: any;
 }
 
 export class EventManager {
     private static instance: EventManager | null = null;
+
     public static getInstance(): EventManager {
         if (!this.instance) {
             this.instance = new EventManager();
+            EventMgr = this.instance;
         }
         return this.instance;
     }
 
     public static destroy(): void {
         if (this.instance) {
-            this.instance = null;
+            this.instance.clear();
+        } else {
+            this.instance = new EventManager();
         }
+        EventMgr = this.instance;
     }
 
-    private constructor() {
-    }
+    private constructor() {}
 
-    private _eventListeners: { [key: string]: CallBackTarget[] } = {};
+    private _eventListeners: Map<string, CallBackTarget[]> = new Map();
 
     private getEventListenersIndex(eventName: string, callBack: EventManagerCallFunc, target?: any): number {
-        let index = -1;
-        for (let i = 0; i < this._eventListeners[eventName].length; i++) {
-            let iterator = this._eventListeners[eventName][i];
-            if (iterator.callBack == callBack && (!target || iterator.target == target)) {
-                index = i;
-                break;
+        const list = this._eventListeners.get(eventName);
+        if (!list) {
+            return -1;
+        }
+        for (let i = 0; i < list.length; i++) {
+            const iterator = list[i];
+            if (iterator.callBack === callBack && iterator.target === target) {
+                return i;
             }
         }
-        return index;
+        return -1;
     }
 
-    addEventListener(eventName: string, callBack: EventManagerCallFunc, target?: any): boolean {
+    public addEventListener(eventName: string, callBack: EventManagerCallFunc, target?: any): boolean {
         if (!eventName) {
             warn("eventName is empty" + eventName);
             return false;
         }
-
         if (null == callBack) {
-            log('addEventListener callBack is nil');
+            log("addEventListener callBack is nil");
             return false;
         }
-        let callTarget: CallBackTarget = { callBack: callBack, target: target };
-        if (null == this._eventListeners[eventName]) {
-            this._eventListeners[eventName] = [callTarget];
-
+        const callTarget: CallBackTarget = { callBack, target };
+        const list = this._eventListeners.get(eventName);
+        if (!list) {
+            this._eventListeners.set(eventName, [callTarget]);
         } else {
-            let index = this.getEventListenersIndex(eventName, callBack, target);
-            if (-1 == index) {
-                this._eventListeners[eventName].push(callTarget);
+            const index = this.getEventListenersIndex(eventName, callBack, target);
+            if (index === -1) {
+                list.push(callTarget);
             }
         }
-
         return true;
     }
 
-    setEventListener(eventName: string, callBack: EventManagerCallFunc, target?: any): boolean {
+    public setEventListener(eventName: string, callBack: EventManagerCallFunc, target?: any): boolean {
         if (!eventName) {
             warn("eventName is empty" + eventName);
             return false;
         }
-
         if (null == callBack) {
-            log('setEventListener callBack is nil');
+            log("setEventListener callBack is nil");
             return false;
         }
-        let callTarget: CallBackTarget = { callBack: callBack, target: target };
-        this._eventListeners[eventName] = [callTarget];
+        const callTarget: CallBackTarget = { callBack, target };
+        this._eventListeners.set(eventName, [callTarget]);
         return true;
     }
 
-    removeEventListener(eventName: string, callBack: EventManagerCallFunc, target?: any) {
-        if (null != this._eventListeners[eventName]) {
-            let index = this.getEventListenersIndex(eventName, callBack, target);
-            if (-1 != index) {
-                this._eventListeners[eventName].splice(index, 1);
+    public removeEventListener(eventName: string, callBack: EventManagerCallFunc, target?: any): void {
+        const list = this._eventListeners.get(eventName);
+        if (!list) {
+            return;
+        }
+        const index = this.getEventListenersIndex(eventName, callBack, target);
+        if (index !== -1) {
+            list.splice(index, 1);
+            if (list.length === 0) {
+                this._eventListeners.delete(eventName);
             }
         }
     }
 
-    raiseEvent(eventName: string, eventData?: any) {
-        console.log(`==================== raiseEvent ${eventName} begin | ${JSON.stringify(eventData)}`);
-        if (null != this._eventListeners[eventName]) {
-            // 将所有回调提取出来，再调用，避免调用回调的时候操作了事件的删除
-            let callbackList: CallBackTarget[] = [];
-            for (const iterator of this._eventListeners[eventName]) {
-                callbackList.push({ callBack: iterator.callBack, target: iterator.target });
+    public targetOff(target: any): void {
+        if (target === undefined || target === null) {
+            return;
+        }
+        for (const [eventName, list] of this._eventListeners.entries()) {
+            for (let i = list.length - 1; i >= 0; i--) {
+                if (list[i].target === target) {
+                    list.splice(i, 1);
+                }
             }
-            for (const iterator of callbackList) {
-                iterator.callBack.call(iterator.target, eventName, eventData);
+            if (list.length === 0) {
+                this._eventListeners.delete(eventName);
             }
         }
-        console.log(`==================== raiseEvent ${eventName} end`);
+    }
+
+    public clear(): void {
+        this._eventListeners.clear();
+    }
+
+    public raiseEvent(eventName: string, eventData?: any): void {
+        const list = this._eventListeners.get(eventName);
+        if (!list || list.length === 0) {
+            return;
+        }
+        // Snapshot listeners before invoking so mutations during dispatch do not skip callbacks
+        const callbackList: CallBackTarget[] = list.map((item) => ({
+            callBack: item.callBack,
+            target: item.target,
+        }));
+        for (const iterator of callbackList) {
+            try {
+                iterator.callBack.call(iterator.target, eventName, eventData);
+            } catch (err) {
+                error(err);
+            }
+        }
     }
 }
 

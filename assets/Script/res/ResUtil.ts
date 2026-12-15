@@ -1,4 +1,4 @@
-import { instantiate, Node, Asset, Prefab } from "cc";
+import { instantiate, isValid, Node, Asset, Prefab } from "cc";
 import { ResKeeper } from "./ResKeeper";
 import { CompleteCallback, ProgressCallback } from "./ResLoader";
 /**
@@ -8,12 +8,7 @@ import { CompleteCallback, ProgressCallback } from "./ResLoader";
 
 export class ResUtil {
     /**
-     * 开始加载资源
-     * @param bundle        assetbundle的路径
-     * @param url           资源url或url数组
-     * @param type          资源类型，默认为null
-     * @param onProgess     加载进度回调
-     * @param onCompleted   加载完成回调
+     * 开始加载资源（若目标节点及父链无 ResKeeper，则在目标节点自动挂载）
      */
     public static load<T extends Asset>(attachNode: Node, url: string | string[], onCompleted: CompleteCallback<T> | null): void;
     public static load<T extends Asset>(attachNode: Node, url: string | string[], onProgess: ProgressCallback | null, onCompleted: CompleteCallback<T> | null): void;
@@ -23,57 +18,53 @@ export class ResUtil {
     public static load<T extends Asset>(attachNode: Node, bundle: string, url: string | string[], onProgess: ProgressCallback | null, onCompleted: CompleteCallback<T> | null): void;
     public static load<T extends Asset>(attachNode: Node, bundle: string, url: string | string[], type: typeof Asset, onCompleted: CompleteCallback<T> | null): void;
     public static load<T extends Asset>(attachNode: Node, bundle: string, url: string | string[], type: typeof Asset, onProgess: ProgressCallback | null, onCompleted: CompleteCallback<T> | null): void;
-    public static load<T extends Asset>(attachNode: Node, ...args: any): void {
-        let keeper = ResUtil.getResKeeper(attachNode);
-        keeper!.load.apply(keeper, args);
+    public static load<T extends Asset>(attachNode: Node, ...args: any[]): void {
+        const keeper = ResUtil.getResKeeper(attachNode, true);
+        if (!keeper) {
+            console.error(`ResUtil.load failed: invalid attachNode ${attachNode}`);
+            return;
+        }
+        (keeper.load as any).apply(keeper, args);
     }
 
     /**
      * 从目标节点或其父节点递归查找一个资源挂载组件
      * @param attachNode 目标节点
-     * @param autoCreate 当目标节点找不到ResKeeper时是否自动创建一个
+     * @param autoCreate 当找不到ResKeeper时是否在目标节点自动创建一个
      */
-    public static getResKeeper(attachNode: Node, autoCreate?: boolean): ResKeeper | null {
-        if (attachNode) {
-            let ret = attachNode.getComponent(ResKeeper);
-            if (!ret) {
-                if (autoCreate) {
-                    return attachNode.addComponent(ResKeeper);
-                } else {
-                    return ResUtil.getResKeeper(attachNode.parent!, autoCreate);
-                }
-            }
+    public static getResKeeper(attachNode: Node | null, autoCreate?: boolean): ResKeeper | null {
+        if (!attachNode || !isValid(attachNode)) {
+            return null;
+        }
+        const ret = attachNode.getComponent(ResKeeper);
+        if (ret) {
             return ret;
         }
-        // 返回一个默认的ResKeeper
+        if (autoCreate) {
+            return attachNode.addComponent(ResKeeper);
+        }
+        return ResUtil.getResKeeper(attachNode.parent, false);
+    }
+
+    /**
+     * 赋值srcAsset，并使其跟随targetNode自动释放
+     */
+    public static assignWith<T extends Asset>(srcAsset: T, targetNode: Node, autoCreate?: boolean): T | null {
+        const keeper = ResUtil.getResKeeper(targetNode, autoCreate);
+        if (keeper && srcAsset instanceof Asset && isValid(srcAsset)) {
+            keeper.cacheAsset(srcAsset);
+            return srcAsset;
+        }
+        console.error(`assignWith ${srcAsset} to ${targetNode} failed`);
         return null;
     }
 
     /**
-    * 赋值srcAsset，并使其跟随targetNode自动释放，用法如下
-    * mySprite.spriteFrame = AssignWith(otherSpriteFrame, mySpriteNode);
-    * @param srcAsset 用于赋值的资源，如cc.SpriteFrame、cc.Texture等等
-    * @param targetNode 
-    * @param autoCreate 
-    */
-    public static assignWith(srcAsset: Asset, targetNode: Node, autoCreate?: boolean): any {
-        let keeper = ResUtil.getResKeeper(targetNode, autoCreate);
-        if (keeper && srcAsset instanceof Asset) {
-            keeper.cacheAsset(srcAsset);
-            return srcAsset;
-        } else {
-            console.error(`assignWith ${srcAsset} to ${targetNode} faile`);
-            return null;
-        }
-    }
-
-    /**
      * 实例化一个prefab，并带自动释放功能
-     * @param prefab 要实例化的预制
      */
     public static instantiate(prefab: Prefab): Node {
-        let node = instantiate(prefab);
-        let keeper = ResUtil.getResKeeper(node, true);
+        const node = instantiate(prefab);
+        const keeper = ResUtil.getResKeeper(node, true);
         if (keeper) {
             keeper.cacheAsset(prefab);
         }
@@ -81,17 +72,17 @@ export class ResUtil {
     }
 
     /**
-     * 从字符串中查找第N个字符
-     * @param str 目标字符串
-     * @param cha 要查找的字符
-     * @param num 第N个
+     * 从字符串中查找跳过前 num 次匹配后的下一个字符索引（0-based 第 num+1 次出现）
      */
-    static findCharPos(str: string, cha: string, num: number): number {
+    public static findCharPos(str: string, cha: string, num: number): number {
+        if (!str) {
+            return -1;
+        }
         let x = str.indexOf(cha);
         let ret = x;
-        for (var i = 0; i < num; i++) {
+        for (let i = 0; i < num && x !== -1; i++) {
             x = str.indexOf(cha, x + 1);
-            if (x != -1) {
+            if (x !== -1) {
                 ret = x;
             } else {
                 return ret;
@@ -102,15 +93,17 @@ export class ResUtil {
 
     /**
      * 获取当前调用堆栈
-     * @param popCount 要弹出的堆栈数量
+     * @param popCount 要弹出的堆栈帧数量
      */
-    static getCallStack(popCount: number): string {
-        // 严格模式无法访问 arguments.callee.caller 获取堆栈，只能先用Error的stack
-        let ret = (new Error()).stack;
-        let pos = ResUtil.findCharPos(ret!, '\n', popCount);
-        if (pos > 0) {
-            ret = ret!.slice(pos);
+    public static getCallStack(popCount: number): string {
+        let ret = new Error().stack ?? "";
+        if (!ret) {
+            return "";
         }
-        return ret!;
+        const pos = ResUtil.findCharPos(ret, "\n", popCount);
+        if (pos >= 0) {
+            ret = ret.slice(pos);
+        }
+        return ret;
     }
 }

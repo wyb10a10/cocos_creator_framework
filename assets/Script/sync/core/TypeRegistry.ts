@@ -3,8 +3,8 @@ import { Constructor, IReplicator, ReplicatedPropOption } from './Types';
 export type TypeReplicatorFactory = (target: any, opt?: ReplicatedPropOption) => IReplicator;
 
 /**
- * Pluggable registry for custom value/struct replicators (e.g. Cocos Vec3/Quat/Color adapters).
- * Keeps sync/core completely free of engine dependencies.
+ * 可插拔的自定义值类型/结构体同步器注册表（如 Cocos 的 Vec3/Quat/Color 适配器）
+ * 保持 sync/core 完全不依赖具体引擎
  */
 export class TypeRegistry {
     private readonly factories = new Map<Function, TypeReplicatorFactory>();

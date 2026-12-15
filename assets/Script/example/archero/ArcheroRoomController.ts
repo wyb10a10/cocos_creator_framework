@@ -1,12 +1,12 @@
 /**
- * Multi-world Archero Arena Orchestrator (`1 ServerNetWorld + N ClientNetWorlds`).
+ * 多世界弓箭传说竞技场编排器（`1 个 ServerNetWorld + N 个 ClientNetWorld`）。
  *
- * Runs the real production sync stack end-to-end:
+ * 端到端运行完整生产级同步技术栈：
  * `ServerNetDriver` + `ClientNetDriver` + `BinaryCodec` + `LoopbackHub` +
  * `CocosPrefabSpawner` + `CharacterMovementSync` + `ProjectileSyncManager` +
- * `NavAgentSync` + `ArcheroHero` + `ArcheroMonster`.
+ * `NavAgentSync` + `ArcheroHero` + `ArcheroMonster`。
  *
- * Used identically by automated E2E weak-network tests AND the live 3-pane browser sandbox.
+ * 同时供自动化弱网 E2E 测试与三栏浏览器沙盒直接复用。
  */
 
 import { Animation, Node, Prefab } from 'cc';
@@ -135,14 +135,14 @@ export interface ArcheroTelemetry {
 }
 
 /**
- * Default tactical Archero arena (24m x 18m) with symmetric pillars and central cover wall
- * designed to showcase both wall-bouncing diagonal arrows and A* obstacle navigation.
+ * 默认战术弓箭传说竞技场（24m x 18m），包含对称立柱与中央掩体墙，
+ * 用于同时展示斜向反弹箭与 A* 障碍寻路效果。
  */
 export function createDefaultArcheroArena(): ArenaCollision {
     const obstacles: AabbObstacle[] = [
-        // Central horizontal tactical wall
+        // 中央横向战术掩体墙
         { id: 'center-wall', minX: -3.2, maxX: 3.2, minZ: -0.7, maxZ: 0.7 },
-        // Four symmetric corner pillars
+        // 四角对称立柱
         { id: 'pillar-nw', minX: -7.8, maxX: -5.6, minZ: 3.2, maxZ: 5.2 },
         { id: 'pillar-ne', minX: 5.6, maxX: 7.8, minZ: 3.2, maxZ: 5.2 },
         { id: 'pillar-sw', minX: -7.8, maxX: -5.6, minZ: -5.2, maxZ: -3.2 },
@@ -152,7 +152,7 @@ export function createDefaultArcheroArena(): ArenaCollision {
 }
 
 /**
- * Lightweight byte-metering wrapper around BinaryCodec for real-time bandwidth telemetry.
+ * 基于 BinaryCodec 的轻量级字节计量包装器，用于实时带宽遥测统计。
  */
 class MeteredBinaryCodec implements ICodec {
     public readonly isBinary = true;
@@ -342,8 +342,8 @@ export class ArcheroRoomController {
     }
 
     /**
-     * Starts server, connects all clients, completes handshake, spawns ProjectileSyncManager,
-     * Hero 1, and the initial monster wave, and pumps ticks until initial spawns settle.
+     * 启动服务端、连接全部客户端并完成握手，生成 ProjectileSyncManager、
+     * 1 号英雄与初始怪物波次，随后推进若干 tick 直至初始实体完成同步激活。
      */
     public async init(): Promise<void> {
         if (this.initialized) return;
@@ -354,7 +354,7 @@ export class ArcheroRoomController {
             await client.driver.connect();
         }
 
-        // Pump until all clients finish HandshakeAck under current network latency
+        // 持续推进直至所有客户端在当前模拟网络延迟下完成 HandshakeAck
         for (let i = 0; i < 60; i++) {
             const allHandshaked = this.clients.every((c) => c.driver.isHandshaked);
             if (allHandshaked) break;
@@ -366,19 +366,19 @@ export class ArcheroRoomController {
             await flushMicrotasks();
         }
 
-        // Spawn single ProjectileSyncManager entity (ZERO per-bullet NetIdentity!)
+        // 生成单个 ProjectileSyncManager 实体（单颗子弹零 NetIdentity 开销）
         this.spawnServerProjectileManager();
 
-        // Spawn Hero 1 owned by Client 1
+        // 生成归属 Client 1 的 1 号英雄
         const ownerConnId = this.clients[0]?.driver.localConnId || 1;
         this.spawnServerHero(0, -6.2, ownerConnId);
 
-        // Spawn initial monsters
+        // 生成初始怪物
         if (this.initialMonsterCount > 0) {
             this.spawnMonsterWave(this.initialMonsterCount);
         }
 
-        // Pump until initial entities activate across all clients
+        // 持续推进直至所有客户端完成初始实体激活
         for (let i = 0; i < 40; i++) {
             this.serverDriver.tick(25);
             this.hub.advanceTime(25);
@@ -434,7 +434,7 @@ export class ArcheroRoomController {
         let kx = velX;
         let kz = velZ;
         if (kx === undefined || kz === undefined) {
-            // Knock away from center or along -Z if near center
+            // 沿远离中心的方向击退；若贴近中心则沿默认斜向击退
             const len = Math.hypot(pos.x, pos.z);
             const dx = len > 0.5 ? pos.x / len : 0.7;
             const dz = len > 0.5 ? pos.z / len : -0.7;
@@ -480,7 +480,7 @@ export class ArcheroRoomController {
     }
 
     public async resetArena(): Promise<void> {
-        // Destroy existing monsters
+        // 销毁当前所有怪物
         for (const netId of [...this.serverMonsterNetIds]) {
             this.serverWorld.destroyServerEntity(netId);
         }
@@ -496,7 +496,7 @@ export class ArcheroRoomController {
         this.waveCounter = 0;
         this.codec.resetStats();
 
-        // Reset Hero 1 position & HP
+        // 重置 1 号英雄的位置与生命值
         const hero = this.getServerHero(0);
         if (hero) {
             hero.hp = hero.maxHp;
@@ -509,7 +509,7 @@ export class ArcheroRoomController {
             this.spawnMonsterWave(this.initialMonsterCount);
         }
 
-        // Pump briefly so destroys & respawns propagate cleanly
+        // 短暂推进若干步，使销毁与重生消息传播到位
         for (let i = 0; i < 6; i++) {
             this.step(1 / 30);
             await flushMicrotasks();
@@ -517,8 +517,8 @@ export class ArcheroRoomController {
     }
 
     /**
-     * Advances the entire multiplayer simulation (clients + fixed-rate server + loopback network)
-     * by `dtSec` seconds. Safe to call from both requestAnimationFrame (60Hz) and Node tests.
+     * 将整个联机模拟（客户端 + 固定频率服务端 + 回环网络）推进 `dtSec` 秒。
+     * 同时适用于浏览器 requestAnimationFrame（60Hz）与 Node 自动化测试。
      */
     public step(dtSec: number): void {
         if (!Number.isFinite(dtSec) || dtSec <= 0) return;
@@ -526,18 +526,18 @@ export class ArcheroRoomController {
         const dtMs = clampedDt * 1000;
         this.codec.currentTimeMs = this.hub.currentTimeMs;
 
-        // 1. Update client local simulations (AutonomousProxy prediction + SimulatedProxy interpolation + client bullets)
+        // 1. 更新客户端本地模拟（AutonomousProxy 预测 + SimulatedProxy 插值 + 客户端子弹）
         for (const client of this.clients) {
             this.stepClientWorld(client, clampedDt);
             client.driver.tick(dtMs);
             this.ageEffects(client.effects, clampedDt);
         }
 
-        // 2. Advance virtual network clock (delivers in-flight packets & triggers RPCs/OnReps)
+        // 2. 推进虚拟网络时钟（投递在途数据包并触发 RPC / OnRep）
         this.hub.advanceTime(dtMs);
         this.codec.currentTimeMs = this.hub.currentTimeMs;
 
-        // 3. Step authoritative server at fixed serverTickHz (default 20Hz)
+        // 3. 按固定 serverTickHz（默认 20Hz）推进权威服务端
         this.serverAccumSec += clampedDt;
         let serverSteps = 0;
         while (this.serverAccumSec + 1e-9 >= this.serverStepSec && serverSteps < 4) {
@@ -706,7 +706,7 @@ export class ArcheroRoomController {
         };
     }
 
-    // ── Internal server & client world stepping ──────────────────────────────
+    // ── 内部服务端与客户端世界步进 ───────────────────────────────────────────
 
     private stepClientWorld(client: ClientSession, dtSec: number): void {
         const monsterCandidates: AimTargetCandidate[] = [];
@@ -732,7 +732,7 @@ export class ArcheroRoomController {
             }
         }
 
-        // Update local hero Stop-and-Shoot aim before stepping prediction
+        // 在推进本地预测前更新本地英雄的停步射击瞄准状态
         for (let i = 0; i < localHeroes.length; i++) {
             localHeroes[i].updateLocalInputAndAim(monsterCandidates, this.arena);
         }
@@ -759,7 +759,7 @@ export class ArcheroRoomController {
 
         const monsters = this.getServerMonsters();
 
-        // 1. Run monster A* AI & melee knockbacks
+        // 1. 执行怪物 A* AI 与近战击退
         for (let i = 0; i < monsters.length; i++) {
             monsters[i].stepMonsterAI(dtSec, heroes, (evt: MeleeKnockbackEvent) => {
                 this.meleeKnockbackCount += 1;
@@ -782,14 +782,14 @@ export class ArcheroRoomController {
             });
         }
 
-        // 2. Step authoritative CharacterMovementSync for all server entities
+        // 2. 推进服务端所有实体的权威 CharacterMovementSync
         for (const entity of this.serverWorld.getAllEntities()) {
             const id = entity as NetIdentity;
             const mv = id.node?.getComponent(CharacterMovementSync);
             mv?.stepSimulation(dtSec);
         }
 
-        // 3. Gather living monster candidates & step Hero Stop-and-Shoot combat
+        // 3. 收集存活怪物候选目标并执行英雄停步射击战斗
         const monsterCandidates: AimTargetCandidate[] = [];
         for (let i = 0; i < monsters.length; i++) {
             const m = monsters[i];
@@ -804,10 +804,10 @@ export class ArcheroRoomController {
             heroes[i].stepServerCombat(dtSec, monsterCandidates, this.arena, this.serverProjMgr);
         }
 
-        // 4. Step authoritative projectiles & resolve hits
+        // 4. 推进权威投射物并结算命中
         this.serverProjMgr?.stepSimulation(dtSec);
 
-        // 5. Clean up dead monsters & optionally auto-respawn next wave
+        // 5. 清理死亡怪物并按需自动刷新下一波
         const deadIds: number[] = [];
         let livingCount = 0;
         for (let i = 0; i < this.serverMonsterNetIds.length; i++) {
@@ -837,11 +837,11 @@ export class ArcheroRoomController {
             this.waveSpawnCooldownSec = 0;
         }
 
-        // 6. Run authoritative ServerNetDriver 5-step tick
+        // 6. 执行权威 ServerNetDriver 五步同步 tick
         this.serverDriver.tick(dtSec * 1000);
     }
 
-    // ── Server entity spawning & Prefab builders ─────────────────────────────
+    // ── 服务端实体生成与 Prefab 构建器 ───────────────────────────────────────
 
     private spawnServerProjectileManager(): void {
         const node = this.buildProjectileManagerNode(this.serverEffects);

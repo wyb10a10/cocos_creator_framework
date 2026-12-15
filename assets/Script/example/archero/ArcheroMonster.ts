@@ -1,9 +1,8 @@
 /**
- * Archero-style networked monster component.
+ * 弓箭传说风格联机怪物组件。
  *
- * Uses server-side `NavAgentSync` + `CharacterMovementSync` to chase the nearest
- * living hero around `ArenaCollision` walls via A* pathfinding, and applies melee
- * damage + authoritative `ForcedKnockback` (incrementing `controlEpoch`) on contact.
+ * 在服务端结合 `NavAgentSync` 与 `CharacterMovementSync`，通过 A* 寻路绕开 `ArenaCollision` 墙体追击最近存活英雄，
+ * 接触时造成近战伤害并施加权威 `ForcedKnockback`（递增 `controlEpoch`）。
  */
 
 import { _decorator } from 'cc';
@@ -61,7 +60,7 @@ export class ArcheroMonster extends NetBehavior {
     private meleeCooldownRemainingMs: number = 0;
 
     /**
-     * [Authority] Runs A* chase navigation and melee knockback attack against heroes.
+     * [Authority] 执行面向英雄的 A* 追击导航与近战击退攻击。
      */
     public stepMonsterAI(
         dtSec: number,
@@ -146,7 +145,7 @@ export class ArcheroMonster extends NetBehavior {
     }
 
     /**
-     * [Authority] Applies projectile damage and returns true if this hit killed the monster.
+     * [Authority] 结算投射物伤害，若本次命中击杀怪物则返回 true。
      */
     public applyDamage(amount: number): boolean {
         if (!this.hasAuthority || !this.isAlive || amount <= 0) return false;

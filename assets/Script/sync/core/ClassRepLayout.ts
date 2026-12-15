@@ -250,7 +250,7 @@ export class ClassRepLayout {
             rpcsByName.set(meta.methodName, meta);
         }
 
-        // Compute deterministic FNV-1a uint32 schemaHash
+        // 计算确定性的 FNV-1a uint32 结构哈希（schemaHash）
         const parts: string[] = [this.netClassTag];
         for (const p of props) {
             parts.push(
@@ -322,7 +322,7 @@ export class NetClassRegistry {
         return NetClassRegistry.draftVersion;
     }
 
-    /** Internal helper used by property/method decorators before @netClass runs. */
+    /** 内部辅助方法，供属性装饰器在 @netClass 执行前暂存属性草稿 */
     public static recordDraftProp(ctor: Function, name: string, opt: ReplicatedPropOption = {}): void {
         const draft = getOrCreateDraft(ctor);
         draft.props.set(name, {
@@ -338,7 +338,7 @@ export class NetClassRegistry {
         NetClassRegistry.bumpDraftVersion();
     }
 
-    /** Internal helper used by RPC decorators before @netClass runs. */
+    /** 内部辅助方法，供 RPC 装饰器在 @netClass 执行前暂存 RPC 草稿 */
     public static recordDraftRpc(
         ctor: Function,
         methodName: string,
@@ -396,8 +396,8 @@ export class NetClassRegistry {
     }
 
     /**
-     * Resolves a registered layout or builds an anonymous fallback layout for classes
-     * that use @replicated without @netClass (e.g. inline data structs).
+     * 解析已注册的同步布局；对于仅使用 @replicated 而未标记 @netClass 的类（如内联数据结构），
+     * 自动构建并缓存隐式回退布局。
      */
     public static resolveLayout(ctor: Function): ClassRepLayout | undefined {
         const registered = NetClassRegistry.byCtor.get(ctor);
@@ -408,7 +408,7 @@ export class NetClassRegistry {
         if (implicit) {
             return implicit.finalize();
         }
-        // Check if any class in the inheritance chain has draft props or RPCs
+        // 检查继承链上是否有任意类声明了属性或 RPC 草稿
         const chain = getInheritanceChain(ctor);
         const hasAny = chain.some((cls) => {
             const store = classDrafts.get(cls);

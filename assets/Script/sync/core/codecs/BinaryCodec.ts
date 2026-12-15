@@ -41,7 +41,7 @@ enum ValueTag {
 
 function isUint8KeyString(key: string): boolean {
     if (key.length === 0 || key.length > 3) return false;
-    if (key.length > 1 && key.charCodeAt(0) === 48) return false; // no leading zero like "01"
+    if (key.length > 1 && key.charCodeAt(0) === 48) return false; // 排除类似 "01" 的前导零
     let n = 0;
     for (let i = 0; i < key.length; i++) {
         const c = key.charCodeAt(i);
@@ -104,7 +104,7 @@ class BinaryWriter {
         this.offset += 8;
     }
 
-    /** Unsigned LEB128 VarInt supporting 0 .. Number.MAX_SAFE_INTEGER */
+    /** 无符号 LEB128 变长整数，支持 0 .. Number.MAX_SAFE_INTEGER */
     public writeUVarInt(value: number): void {
         if (!Number.isInteger(value) || value < 0 || value > Number.MAX_SAFE_INTEGER) {
             throw new Error(`BinaryCodec: invalid unsigned varint value ${value}`);
@@ -117,7 +117,7 @@ class BinaryWriter {
         this.writeUint8(v);
     }
 
-    /** Signed int32 ZigZag + LEB128 VarInt */
+    /** 有符号 int32 ZigZag + LEB128 变长整数 */
     public writeSVarInt(value: number): void {
         const zigzag = ((value << 1) ^ (value >> 31)) >>> 0;
         this.writeUVarInt(zigzag);
@@ -373,8 +373,8 @@ class BinaryReader {
 }
 
 /**
- * Compact binary wire codec using LEB128/ZigZag VarInts, uint8-key object maps,
- * strict bounds checks, recursion depth limit (<= 16), and maxPacketBytes enforcement.
+ * 紧凑型二进制线协议编解码器，采用 LEB128/ZigZag 变长整数与 uint8 键对象映射，
+ * 并内置严格越界校验、最大递归深度限制（<= 16）与 maxPacketBytes 字节上限检查。
  */
 export class BinaryCodec implements ICodec {
     public readonly isBinary = true;

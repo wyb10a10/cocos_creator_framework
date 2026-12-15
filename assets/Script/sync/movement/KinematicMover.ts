@@ -1,10 +1,10 @@
 /**
- * Zero-`cc` deterministic UE-CMC-inspired kinematic movement core:
- * - Fixed 30Hz quantum (`FIXED_MOVE_DT`)
- * - Pure `stepMove()` supporting Idle, Moving, Dashing, ForcedKnockback, Stunned
- * - `PredictionBuffer` (128-slot ring buffer + controlEpoch reset & replay)
- * - `AuthorityInputQueue` (dedup before token bucket, epoch filtering, burst cap)
- * - `SnapshotInterpolator` (100ms delay interpolation, wall-safe extrapolation, shortest-arc yaw, animState)
+ * 无 `cc` 依赖的确定性类 UE-CMC 运动学移动核心：
+ * - 固定 30Hz 步长（`FIXED_MOVE_DT`）
+ * - 纯函数 `stepMove()`，支持 Idle、Moving、Dashing、ForcedKnockback、Stunned
+ * - `PredictionBuffer`（128 槽环形缓冲，支持 controlEpoch 重置与重放）
+ * - `AuthorityInputQueue`（先去重再扣减令牌桶、epoch 过滤、突发上限保护）
+ * - `SnapshotInterpolator`（100ms 延迟插值、防穿墙外推、最短弧 Yaw 插值、动画状态推导）
  */
 
 import { ArenaMapLike, resolveCircleMove } from './ArenaCollision';
@@ -111,7 +111,7 @@ function finite(value: number, fallback = 0): number {
 }
 
 /**
- * Normalizes any degree angle to the canonical interval (-180, 180].
+ * 将任意角度（度）归一化到规范区间 (-180, 180]。
  */
 export function normalizeAngleDeg(deg: number): number {
     if (!Number.isFinite(deg)) return 0;
@@ -121,7 +121,7 @@ export function normalizeAngleDeg(deg: number): number {
 }
 
 /**
- * Signed shortest angular delta from `fromDeg` to `toDeg` in [-180, 180].
+ * 计算从 `fromDeg` 到 `toDeg` 的有符号最短角度差，范围 [-180, 180]。
  */
 export function shortestAngleDeltaDeg(fromDeg: number, toDeg: number): number {
     const a = normalizeAngleDeg(fromDeg);
@@ -133,7 +133,7 @@ export function shortestAngleDeltaDeg(fromDeg: number, toDeg: number): number {
 }
 
 /**
- * Shortest-arc degree interpolation across ±180° / 0..360° boundaries.
+ * 跨 ±180° / 0..360° 边界的最短弧角度插值。
  */
 export function lerpAngleDeg(fromDeg: number, toDeg: number, t: number): number {
     const clampedT = t <= 0 ? 0 : t >= 1 ? 1 : t;
@@ -143,7 +143,7 @@ export function lerpAngleDeg(fromDeg: number, toDeg: number, t: number): number 
 }
 
 /**
- * Converts XZ direction vector to yaw in degrees (0° = +Z, +90° = +X, 180° = -Z).
+ * 将 XZ 平面方向向量转换为偏航角 Yaw（度：0° = +Z，+90° = +X，180° = -Z）。
  */
 export function dirToYawDeg(dirX: number, dirZ: number): number {
     if (dirX * dirX + dirZ * dirZ <= 1e-12) return 0;
@@ -151,7 +151,7 @@ export function dirToYawDeg(dirX: number, dirZ: number): number {
 }
 
 /**
- * Converts yaw in degrees back to a unit XZ direction vector.
+ * 将偏航角 Yaw（度）转换回单位 XZ 方向向量。
  */
 export function yawDegToDir(yawDeg: number): { x: number; z: number } {
     const rad = normalizeAngleDeg(yawDeg) * DEG_TO_RAD;
@@ -216,8 +216,7 @@ function cloneSnapshot(s: MoveStateSnapshot): MoveStateSnapshot {
 }
 
 /**
- * Pure deterministic fixed-quantum kinematic step function shared identically
- * by AutonomousProxy client prediction and Authority server simulation.
+ * 纯确定性固定步长运动学步进函数，由 AutonomousProxy 客户端预测与 Authority 服务端模拟完全共享。
  */
 export function stepMove(
     prevState: MoveStateSnapshot,
@@ -233,7 +232,7 @@ export function stepMove(
     const flags = Number.isFinite(cmd.flags) ? cmd.flags : 0;
     const aimingFlag = (flags & MoveInputFlags.StopAndShoot) !== 0;
 
-    // 1. Stunned: zero velocity until forcedTimerMs expires
+    // 1. Stunned（眩晕）：速度清零，直至 forcedTimerMs 归零
     if (prevState.moveMode === MoveMode.Stunned) {
         const remaining = Math.max(0, finite(prevState.forcedTimerMs ?? 0) - dtMs);
         const expired = remaining <= 1e-6;
@@ -253,7 +252,7 @@ export function stepMove(
         };
     }
 
-    // 2. ForcedKnockback: advance along forced knockback velocity with wall slide & decay, ignoring joystick
+    // 2. ForcedKnockback（强制击退）：无视摇杆输入，沿击退速度滑墙并按摩擦衰减
     if (prevState.moveMode === MoveMode.ForcedKnockback) {
         const vx = finite(prevState.velX);
         const vz = finite(prevState.velZ);
@@ -288,7 +287,7 @@ export function stepMove(
         };
     }
 
-    // 3. Dashing: burst velocity until dash duration expires
+    // 3. Dashing（冲刺）：保持爆发速度直至冲刺时长结束
     if (prevState.moveMode === MoveMode.Dashing) {
         const vx = finite(prevState.velX);
         const vz = finite(prevState.velZ);
@@ -319,7 +318,7 @@ export function stepMove(
         };
     }
 
-    // 4. Normal Idle / Moving (and Dash initiation)
+    // 4. 常规 Idle / Moving 状态（含冲刺起手）
     let inX = finite(cmd.moveDirX);
     let inZ = finite(cmd.moveDirZ);
     const magSq = inX * inX + inZ * inZ;
@@ -429,12 +428,12 @@ export function stepMove(
 }
 
 /**
- * 128-slot ring buffer for AutonomousProxy client-side prediction & server reconciliation.
+ * 面向 AutonomousProxy 客户端预测与服务端校正（Reconciliation）的 128 槽环形缓冲区。
  */
 export class PredictionBuffer {
     public readonly capacity: number;
     private readonly ring: Array<SavedMoveEntry | undefined>;
-    private head = 0; // oldest valid slot
+    private head = 0; // 最早有效槽位
     private count = 0;
     private localControlEpoch: number;
     private lastAckSeq = 0;
@@ -485,7 +484,7 @@ export class PredictionBuffer {
             this.ring[idx] = entry;
             this.count++;
         } else {
-            // Overwrite oldest slot
+            // 覆盖最早槽位
             this.ring[this.head] = entry;
             this.head = (this.head + 1) % this.capacity;
         }
@@ -493,8 +492,8 @@ export class PredictionBuffer {
     }
 
     /**
-     * Returns up to `maxCount` most recent predicted commands in the current controlEpoch
-     * ordered oldest -> newest for redundant unreliable uplink packets.
+     * 返回当前 controlEpoch 下最近至多 `maxCount` 条未确认预测指令，
+     * 按从旧到新排序，用于不可靠上行链路的冗余发包。
      */
     public getRecentUnackedCmds(maxCount = 3): MoveInputCmd[] {
         const limit = Math.max(0, Math.floor(maxCount));
@@ -539,7 +538,7 @@ export class PredictionBuffer {
     }
 
     /**
-     * Reconciles local predicted state against an authoritative server snapshot.
+     * 使用服务端权威快照对本地预测状态执行对账校正（Reconciliation）。
      */
     public reconcile(
         authSnapshot: MoveStateSnapshot,
@@ -550,7 +549,7 @@ export class PredictionBuffer {
         const oldX = this.currentState.posX;
         const oldZ = this.currentState.posZ;
 
-        // Ignore stale packet from an older controlEpoch
+        // 忽略旧 controlEpoch 的过期快照
         if (authSnapshot.controlEpoch < this.localControlEpoch) {
             return {
                 reconciled: false,
@@ -562,7 +561,7 @@ export class PredictionBuffer {
             };
         }
 
-        // Higher controlEpoch: forced knockback / stun / teleport — purge ALL stale savedMoves!
+        // 更高的 controlEpoch：强制击退 / 眩晕 / 传送——清空全部过期 savedMoves
         if (authSnapshot.controlEpoch > this.localControlEpoch) {
             this.localControlEpoch = authSnapshot.controlEpoch;
             this.lastAckSeq = authSnapshot.ackSeq;
@@ -578,7 +577,7 @@ export class PredictionBuffer {
             };
         }
 
-        // Same controlEpoch: ignore out-of-order older ackSeq
+        // 同 controlEpoch 下忽略乱序到达的旧 ackSeq
         if (authSnapshot.ackSeq < this.lastAckSeq) {
             return {
                 reconciled: false,
@@ -591,7 +590,7 @@ export class PredictionBuffer {
         }
         this.lastAckSeq = authSnapshot.ackSeq;
 
-        // Look up ackSeq in savedMoves
+        // 在 savedMoves 中查找对应 ackSeq 的预测记录
         let ackEntry: SavedMoveEntry | undefined;
         let oldestSeq = Infinity;
         for (let i = 0; i < this.count; i++) {
@@ -604,7 +603,7 @@ export class PredictionBuffer {
             }
         }
 
-        // If found and within tolerance & matching moveMode, prune <= ackSeq cleanly
+        // 若找到且位置误差在容忍阈值内且 moveMode 一致，则直接裁剪 <= ackSeq 的记录
         if (ackEntry) {
             const posErr = Math.hypot(
                 ackEntry.state.posX - authSnapshot.posX,
@@ -622,7 +621,7 @@ export class PredictionBuffer {
                 };
             }
         } else if (this.count >= this.capacity && oldestSeq > authSnapshot.ackSeq) {
-            // ackSeq fell completely outside the 128-move window -> hard reset
+            // ackSeq 已完全跌出 128 步缓冲窗口 -> 执行硬重置
             this.clear();
             this.currentState = cloneSnapshot(authSnapshot);
             return {
@@ -635,7 +634,7 @@ export class PredictionBuffer {
             };
         }
 
-        // Prune confirmed entries (<= ackSeq) and replay all newer entries in same epoch
+        // 裁剪已确认记录（<= ackSeq），并重放同 epoch 下所有未确认输入
         this.pruneUpToSeq(authSnapshot.ackSeq);
 
         let replayState = cloneSnapshot(authSnapshot);
@@ -662,11 +661,11 @@ export class PredictionBuffer {
 }
 
 /**
- * Server-side authoritative input queue with:
- * - Stale controlEpoch rejection
- * - Redundant seq deduplication strictly BEFORE timeCreditMs token bucket deduction
- * - Speed-hack prevention via real-time token bucket (maxBurstMs = 200ms)
- * - Up to `maxStepsPerTick = 6` digestion per 20Hz server tick so 30Hz clients never backlog
+ * 服务端权威输入队列，具备以下特性：
+ * - 拒绝过期 controlEpoch 的输入
+ * - 冗余 seq 去重严格早于 timeCreditMs 令牌桶扣减
+ * - 基于真实时间令牌桶防加速外挂（maxBurstMs = 200ms）
+ * - 每个 20Hz 服务端 tick 最多消费 `maxStepsPerTick = 6` 步，确保 30Hz 客户端不会积压
  */
 export class AuthorityInputQueue {
     public readonly maxBurstMs: number;
@@ -717,9 +716,8 @@ export class AuthorityInputQueue {
     }
 
     /**
-     * Enqueues one or more client MoveInputCmds (e.g. a 3-cmd redundant packet).
-     * Stale controlEpoch and duplicate seq <= lastProcessedSeq are filtered BEFORE
-     * touching the timeCreditMs token bucket.
+     * 入队一条或多条客户端 MoveInputCmd（如 3 条冗余打包指令）。
+     * 过期 controlEpoch 与重复 seq <= lastProcessedSeq 会在扣减 timeCreditMs 令牌桶之前被过滤。
      */
     public enqueue(cmds: MoveInputCmd | ReadonlyArray<MoveInputCmd>): number {
         const list = Array.isArray(cmds) ? cmds : [cmds];
@@ -737,13 +735,13 @@ export class AuthorityInputQueue {
             }
             const seq = Math.floor(cmd.seq);
 
-            // 1. Control epoch filter
+            // 1. 控制纪元（controlEpoch）过滤
             if (cmd.controlEpoch !== this._state.controlEpoch) {
                 this.droppedStaleEpochCount++;
                 continue;
             }
 
-            // 2. Deduplication strictly BEFORE token bucket deduction
+            // 2. 严格先于令牌桶扣减执行去重
             if (seq <= this._lastProcessedSeq || this.pending.has(seq)) {
                 this.droppedDuplicateCount++;
                 continue;
@@ -769,8 +767,7 @@ export class AuthorityInputQueue {
     }
 
     /**
-     * Replenishes the token bucket with real server elapsed `dtMs` and consumes
-     * queued unique commands in ascending `seq` order.
+     * 用服务端真实流逝时间 `dtMs` 补充令牌桶，并按 `seq` 升序消费队列中的唯一指令。
      */
     public tick(
         dtMs: number,
@@ -795,7 +792,7 @@ export class AuthorityInputQueue {
                 const cmd = this.pending.get(seq);
                 if (!cmd) continue;
 
-                // Re-check epoch & seq defensively
+                // 防御性复检 epoch 与 seq
                 if (cmd.controlEpoch !== this._state.controlEpoch) {
                     this.pending.delete(seq);
                     this.droppedStaleEpochCount++;
@@ -807,7 +804,7 @@ export class AuthorityInputQueue {
                     continue;
                 }
 
-                // During server-forced stun/knockback, acknowledge client seq without burning forcedTimerMs!
+                // 服务端强制眩晕/击退期间：仅确认客户端 seq，避免提前消耗 forcedTimerMs
                 if (isServerForcedLock) {
                     this.pending.delete(seq);
                     this._lastProcessedSeq = seq;
@@ -815,8 +812,8 @@ export class AuthorityInputQueue {
                     continue;
                 }
 
-                // Speed-hack token bucket check: keep normal jitter bursts (<= 6 remaining cmds = 200ms burst window)
-                // queued for next tick, only drop and penalize excessive speed-hack floods (> 6 unconsumed cmds).
+                // 防加速外挂令牌桶检查：正常抖动突发（剩余 <= 6 条指令，即 200ms 突发窗口）留待下帧消费；
+                // 仅在积压超过 6 条指令的异常洪泛时丢弃并计入惩罚。
                 if (this._timeCreditMs + 1e-6 < FIXED_MOVE_DT_MS) {
                     if (this.pending.size > 6) {
                         this.pending.delete(seq);
@@ -839,7 +836,7 @@ export class AuthorityInputQueue {
             }
         }
 
-        // Advance server-driven forced states (ForcedKnockback / Stunned / Dashing) strictly by real elapsedMs
+        // 严格按真实流逝时间 elapsedMs 推进服务端主导的强制状态（ForcedKnockback / Stunned / Dashing）
         if (
             isServerForcedLock ||
             (stepsExecuted === 0 && this._state.moveMode === MoveMode.Dashing)
@@ -872,7 +869,7 @@ export class AuthorityInputQueue {
                 this._forcedAccumMs = 0;
             }
         } else if (stepsExecuted === 0) {
-            // Keep serverTimeMs tracking real server time even while idle
+            // 空闲时保持 serverTimeMs 与服务端真实时钟同步
             this._state.serverTimeMs += elapsedMs;
         }
 
@@ -884,8 +881,8 @@ export class AuthorityInputQueue {
     }
 
     /**
-     * Server-forced knockback: increments controlEpoch, discards queued stale-epoch cmds,
-     * and transitions to MoveMode.ForcedKnockback.
+     * 服务端强制击退：递增 controlEpoch、清空过期 epoch 队列指令，
+     * 并切换至 MoveMode.ForcedKnockback。
      */
     public triggerForcedKnockback(
         velX: number,
@@ -907,8 +904,8 @@ export class AuthorityInputQueue {
     }
 
     /**
-     * Server-forced stun: increments controlEpoch, discards queued stale-epoch cmds,
-     * zeroes velocity, and transitions to MoveMode.Stunned.
+     * 服务端强制眩晕：递增 controlEpoch、清空过期 epoch 队列指令、
+     * 速度清零，并切换至 MoveMode.Stunned。
      */
     public triggerStun(durationMs: number): MoveStateSnapshot {
         this.pending.clear();
@@ -926,8 +923,8 @@ export class AuthorityInputQueue {
     }
 
     /**
-     * Server-forced teleport: increments controlEpoch, discards queued stale-epoch cmds,
-     * snaps coordinates, and transitions to MoveMode.Idle.
+     * 服务端强制传送：递增 controlEpoch、清空过期 epoch 队列指令、
+     * 瞬移坐标，并切换至 MoveMode.Idle。
      */
     public triggerTeleport(x: number, y: number, z: number, yaw?: number): MoveStateSnapshot {
         this.pending.clear();
@@ -949,8 +946,8 @@ export class AuthorityInputQueue {
     }
 
     /**
-     * Directly applies an AI/server-authored velocity step (e.g., NavAgentSync monster)
-     * without going through client input queues.
+     * 直接执行 AI 或服务端自主驱动的步进（如 NavAgentSync 怪物），
+     * 不经过客户端输入队列。
      */
     public stepServerAutonomous(
         moveDirX: number,
@@ -975,9 +972,8 @@ export class AuthorityInputQueue {
 }
 
 /**
- * Snapshot interpolation buffer for SimulatedProxy entities (remote heroes & monsters).
- * Supports delayed smooth interpolation, wall-safe bounded extrapolation, shortest-arc
- * yaw interpolation across ±180°, and automatic animation state derivation.
+ * 面向 SimulatedProxy 实体（远端英雄与怪物）的快照插值缓冲器。
+ * 支持延迟平滑插值、防穿墙有界外推、跨 ±180° 最短弧 Yaw 插值及动画状态自动推导。
  */
 export class SnapshotInterpolator {
     public readonly capacity: number;
@@ -1003,12 +999,12 @@ export class SnapshotInterpolator {
         }
 
         const last = this.snapshots[this.snapshots.length - 1];
-        // Ignore stale epoch packets
+        // 忽略旧 epoch 的过期快照包
         if (copy.controlEpoch < last.controlEpoch) {
             return;
         }
 
-        // Insert in ascending serverTimeMs order (replace if identical timestamp)
+        // 按 serverTimeMs 升序插入（时间戳相同时直接覆盖）
         let inserted = false;
         for (let i = this.snapshots.length - 1; i >= 0; i--) {
             const cur = this.snapshots[i];
@@ -1064,7 +1060,7 @@ export class SnapshotInterpolator {
         const first = this.snapshots[0];
         const last = this.snapshots[this.snapshots.length - 1];
 
-        // Before earliest snapshot or single snapshot
+        // 早于最早快照或仅存单条快照时直接返回首帧
         if (this.snapshots.length === 1 || targetTime <= first.serverTimeMs) {
             const aiming = isAimingOverride ?? Boolean(first.isAiming);
             return {
@@ -1080,7 +1076,7 @@ export class SnapshotInterpolator {
             };
         }
 
-        // Interpolation window [first, last]
+        // 处于插值窗口 [first, last] 内
         if (targetTime <= last.serverTimeMs) {
             let s0 = first;
             let s1 = last;
@@ -1097,7 +1093,7 @@ export class SnapshotInterpolator {
             const span = s1.serverTimeMs - s0.serverTimeMs;
             const t = span > 1e-6 ? Math.max(0, Math.min(1, (targetTime - s0.serverTimeMs) / span)) : 1;
 
-            // Detect teleport jump across epoch boundary: snap instead of lerping through walls
+            // 检测跨 epoch 传送跳变：直接瞬移对齐，避免线性插值穿墙
             const isTeleportJump =
                 s1.controlEpoch > s0.controlEpoch &&
                 s1.moveMode === MoveMode.Idle &&
@@ -1141,7 +1137,7 @@ export class SnapshotInterpolator {
             };
         }
 
-        // Bounded wall-safe extrapolation beyond latest snapshot
+        // 超出最新快照时间戳时，执行防穿墙的有界外推
         const extrapMs = Math.min(
             Math.max(0, targetTime - last.serverTimeMs),
             Math.max(0, maxExtrapolateMs)

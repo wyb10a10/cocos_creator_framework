@@ -1,7 +1,7 @@
 /**
- * Layer 3 (sync/cocos) asynchronous Prefab spawner implementing INetEntitySpawner.
- * Instantiates prefabs in an inactive state so ClientNetDriver's Bound -> Active barrier
- * controls parent attachment, activation, and initial OnRep flushing.
+ * Layer 3 (sync/cocos) 异步 Prefab 生成器，实现 INetEntitySpawner 接口。
+ * 实例化后默认保持节点未激活，交由 ClientNetDriver 的 Bound -> Active 屏障
+ * 统一控制父子挂载、节点激活与初始 OnRep 回调刷出。
  */
 
 import { instantiate, Node, Prefab, resources } from 'cc';

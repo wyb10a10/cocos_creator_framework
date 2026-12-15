@@ -1,12 +1,11 @@
 /**
- * Layer 3 (sync/cocos) subtree component aggregator for a NetIdentity (Spec §7.1).
+ * Layer 3 (sync/cocos) 面向单个 NetIdentity 的子树组件聚合复制器（Spec §7.1）。
  *
- * Guarantees:
- * - Nested NetIdentity truncation: stops recursion at any child Node carrying its own NetIdentity.
- * - Deterministic compIndex (<= 255): anchor keys are derived strictly along branches that
- *   actually contain replicated NetBehaviors (replicated-branch index path + netClassTag +
- *   explicit netSlot or same-node order), making compIndex immune to duplicate sibling node
- *   names and client-only VFX/UI child nodes.
+ * 核心保证：
+ * - 嵌套 NetIdentity 截断：遇到挂有独立 NetIdentity 的子节点时停止递归扫描。
+ * - 确定性 compIndex（<= 255）：锚点键严格基于包含同步 NetBehavior 的分支生成
+ *   （同步分支相对下标路径 + netClassTag + 显式 netSlot 或同节点序号），
+ *   使 compIndex 对同名兄弟节点与纯客户端 VFX/UI 子节点完全免疫。
  */
 
 import { Component, Node } from 'cc';
@@ -78,7 +77,7 @@ export class EntityReplicator {
         this.rootNode = rootNode;
         this.registry = registry;
 
-        // Pass 1: Determine which non-truncated nodes lie on a replicated branch
+        // 第一遍扫描：判定哪些未被截断的节点位于包含同步组件的子树分支上
         const replicatedBranchCache = new Map<Node, boolean>();
         const computeHasReplicatedSubtree = (node: Node, isRoot: boolean): boolean => {
             const cached = replicatedBranchCache.get(node);
@@ -114,7 +113,7 @@ export class EntityReplicator {
 
         computeHasReplicatedSubtree(rootNode, true);
 
-        // Pass 2: DFS scan with nested NetIdentity truncation & replicated-branch relative indices
+        // 第二遍扫描：DFS 遍历并执行嵌套 NetIdentity 截断，按同步分支相对下标分配路径
         const seenAnchorKeys = new Set<string>();
         const hashParts: string[] = [];
 
@@ -146,7 +145,7 @@ export class EntityReplicator {
                 }
             }
 
-            // Deterministic intra-node ordering: explicit netSlot first, then netClassTag, then declaration order
+            // 同节点内确定性排序：优先显式 netSlot，其次 netClassTag 字典序，最后按组件声明顺序
             nodeReplicated.sort((a, b) => {
                 const aHasSlot = a.comp.netSlot >= 0 ? 0 : 1;
                 const bHasSlot = b.comp.netSlot >= 0 ? 0 : 1;
@@ -214,7 +213,7 @@ export class EntityReplicator {
                     scanNode(child, `${path}/${replicatedChildIdx}`, false);
                     replicatedChildIdx++;
                 } else {
-                    // Still bind any non-replicated NetBehaviors on non-truncated client-only nodes
+                    // 仍为未截断的纯客户端子节点上的非同步 NetBehavior 绑定归属 NetIdentity
                     this.bindNonReplicatedBehaviors(child, ownerIdentity);
                 }
             }

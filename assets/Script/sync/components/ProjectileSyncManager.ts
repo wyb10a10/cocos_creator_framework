@@ -1,13 +1,13 @@
 /**
- * Layer 4 (sync/components) single-entity manager for all pooled projectiles in a NetWorld.
+ * Layer 4（sync/components）单实体池化投射物同步管理器（服务于整个 NetWorld）。
  *
- * Guarantees ZERO per-bullet NetIdentity overhead:
- * - Server calls `fireVolley(spawns)` to advance authoritative `ProjectileWorldSimulator`
- *   and broadcast compact tuple batches via `@multicastRpc({ reliable: true })`.
- * - Clients receive `onSpawnProjectilesRpc` and run exact fixed-step `FIXED_PROJ_DT`
- *   lag catch-up + muzzle `visualOffset` exponential decay.
- * - Server resolves authoritative target hits and broadcasts `onProjectileHitsRpc`
- *   to destroy/pierce bullets and trigger client hit VFX hooks.
+ * 保证单颗子弹零 NetIdentity 开销：
+ * - 服务端调用 `fireVolley(spawns)` 推进权威 `ProjectileWorldSimulator`，
+ *   并通过 `@multicastRpc({ reliable: true })` 广播紧凑元组批次。
+ * - 客户端收到 `onSpawnProjectilesRpc` 后，按固定步长 `FIXED_PROJ_DT` 精确追帧，
+ *   并对枪口 `visualOffset` 执行指数衰减平滑。
+ * - 服务端结算权威命中后广播 `onProjectileHitsRpc`，
+ *   用于销毁/穿透子弹并触发客户端受击特效钩子。
  */
 
 import { _decorator, instantiate, Node, Prefab } from 'cc';
@@ -30,7 +30,7 @@ const DEFAULT_FALLBACK_ARENA = new ArenaCollision(
     []
 );
 
-/** Compact wire tuple avoiding object-key overhead in BinaryCodec. */
+/** 紧凑传输元组，避免 BinaryCodec 编码对象键名带来的开销。 */
 export type PackedSpawnTuple = [
     number, // 0: bulletId
     number, // 1: configId
@@ -48,7 +48,7 @@ export type PackedSpawnTuple = [
     number, // 13: pierceCount
     number, // 14: ttlMs
     number, // 15: damage
-    number, // 16: casterTeam (-1 if none)
+    number, // 16: casterTeam（无阵营时为 -1）
     number  // 17: homingTurnRateDeg
 ];
 
@@ -59,7 +59,7 @@ export type PackedHitTuple = [
     number, // 3: hitX
     number, // 4: hitZ
     number, // 5: damage
-    number  // 6: destroyBullet (1 or 0)
+    number  // 6: destroyBullet（1 或 0）
 ];
 
 export function packSpawnDesc(d: ProjectileSpawnDesc): PackedSpawnTuple {
@@ -144,17 +144,17 @@ export class ProjectileSyncManager extends NetBehavior {
     @property(Node)
     public bulletContainer: Node | null = null;
 
-    /** Diagnostic counter replicated only when server fires (optional visibility). */
+    /** 诊断计数器：仅在服务端开火时同步（便于观测）。 */
     @replicated()
     public totalVolleysFired: number = 0;
 
-    /** Server-side callback invoked immediately upon authoritative projectile hits. */
+    /** 服务端回调：权威投射物命中目标时立即触发。 */
     public onAuthoritativeHits?: (hits: ProjectileHitEvent[]) => void;
 
-    /** Client-side (or server visual) callback invoked when hits are received for VFX. */
+    /** 客户端（或服务端可视化）回调：收到命中通知时触发，用于播放受击特效。 */
     public onHitVfx?: (hit: ProjectileHitEvent) => void;
 
-    /** Client-side callback invoked when a volley spawns locally. */
+    /** 客户端回调：本地生成齐射投射物时触发。 */
     public onProjectileSpawned?: (proj: ActiveProjectile, catchUpSteps: number) => void;
 
     private readonly simulator: ProjectileWorldSimulator = new ProjectileWorldSimulator(
@@ -215,8 +215,7 @@ export class ProjectileSyncManager extends NetBehavior {
     }
 
     /**
-     * [Authority] Spawns a batch of projectiles on the server and reliably broadcasts
-     * them to all clients via a single multicast RPC.
+     * [Authority] 在服务端批量生成投射物，并通过单次多播 RPC 可靠广播给所有客户端。
      */
     public fireVolley(spawns: ProjectileSpawnDesc[]): ActiveProjectile[] {
         if (!this.hasAuthority || spawns.length === 0) {
@@ -251,8 +250,8 @@ export class ProjectileSyncManager extends NetBehavior {
     }
 
     /**
-     * Multicast reliable volley spawn RPC.
-     * Guarded against re-executing on Authority because NetBehavior invokes multicast locally too.
+     * 可靠多播齐射生成 RPC。
+     * 因 NetBehavior 在 Authority 端也会本地触发多播，此处通过 hasAuthority 防止重复执行。
      */
     @multicastRpc({ reliable: true })
     public onSpawnProjectilesRpc(packedSpawns: PackedSpawnTuple[]): void {
@@ -278,7 +277,7 @@ export class ProjectileSyncManager extends NetBehavior {
     }
 
     /**
-     * Multicast reliable authoritative hit notification RPC.
+     * 可靠多播权威命中通知 RPC。
      */
     @multicastRpc({ reliable: true })
     public onProjectileHitsRpc(packedHits: PackedHitTuple[]): void {
@@ -328,7 +327,7 @@ export class ProjectileSyncManager extends NetBehavior {
             return hits;
         }
 
-        // Client deterministic bounce, optional homing & muzzle visualOffset decay
+        // 客户端确定性反弹、可选追踪及枪口 visualOffset 衰减
         this.simulator.advance(dtSec, this.collectTargets());
         this.syncAllVisualNodes();
         return [];

@@ -41,8 +41,8 @@ interface SetTickLog {
 }
 
 /**
- * Replicator for primitive Set<SimpleType>.
- * Fixes legacy empty-Set repeated Clear bug and supports read/write separation + pruneHistory GC.
+ * 原始类型 Set<SimpleType> 同步器
+ * 修复旧版空 Set 重复发送 Clear 的问题，并支持读写分离与 pruneHistory 历史回收。
  */
 export class SimpleSetReplicator implements IReplicator {
     private target: Set<SimpleType>;
@@ -73,7 +73,7 @@ export class SimpleSetReplicator implements IReplicator {
     }
 
     public captureChanges(currentVersion: number): boolean {
-        // Fix legacy bug: never emit Clear when already empty
+        // 修复旧版缺陷：集合本身已为空时不再重复发送 Clear
         if (this.target.size === 0) {
             if (this.snapshot.size === 0) {
                 return false;
@@ -258,8 +258,8 @@ interface SimpleMapTickLog {
 }
 
 /**
- * Replicator for primitive Map<SimpleType, SimpleType>.
- * Fixes legacy empty-Map repeated Clear bug and preserves falsy values (0, false, "").
+ * 原始类型 Map<SimpleType, SimpleType> 同步器
+ * 修复旧版空 Map 重复发送 Clear 的问题，并完整保留假值（0、false、""）。
  */
 export class SimpleMapReplicator implements IReplicator {
     private target: Map<SimpleType, SimpleType>;
@@ -479,9 +479,9 @@ interface ObjectMapStructuralLog {
 }
 
 /**
- * Replicator for Map<SimpleType, V> where V is a replicated object/struct.
- * Fixes legacy HashReplicator.ts:373 identity check bug by comparing entry.rep.getTarget() !== value,
- * preserving client object instances across in-place property updates.
+ * Map<SimpleType, V> 对象值同步器，其中 V 为支持属性同步的对象或结构体。
+ * 通过比较 entry.rep.getTarget() !== value 修复旧版 HashReplicator.ts:373 的引用判等缺陷，
+ * 在原地属性更新时保留客户端原有对象实例。
  */
 export class ObjectMapReplicator<V extends object> implements IReplicator {
     private target: Map<SimpleType, V>;
@@ -523,7 +523,7 @@ export class ObjectMapReplicator<V extends object> implements IReplicator {
     }
 
     public captureChanges(currentVersion: number): boolean {
-        // Fix legacy empty Map repeated Clear bug
+        // 修复旧版空 Map 重复发送 Clear 的缺陷
         if (this.target.size === 0) {
             if (this.entries.size === 0) {
                 return false;
@@ -554,7 +554,7 @@ export class ObjectMapReplicator<V extends object> implements IReplicator {
         let hasValueDiff = false;
         for (const [k, value] of this.target) {
             const existing = this.entries.get(k);
-            // CRITICAL FIX: compare entry.rep.getTarget() !== value (not replicator !== value)
+            // 关键修复：比较 entry.rep.getTarget() !== value（而不是拿 replicator 本身与 value 比较）
             if (!existing || existing.rep.getTarget() !== value) {
                 this.entries.set(k, {
                     bornVersion: currentVersion,

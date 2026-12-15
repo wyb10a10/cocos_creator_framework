@@ -1,6 +1,6 @@
 /**
- * Minimal, idempotent DOM & Web API shim for running Cocos Creator engine logic
- * inside a headless Linux Node.js process with zero GPU, X11, or Chromium dependencies (Spec §9.1).
+ * 面向无头 Linux Node.js 进程的最小化、幂等 DOM 与 Web API 垫片，
+ * 用于在零 GPU、零 X11、零 Chromium 依赖下运行 Cocos Creator 引擎逻辑（Spec §9.1）。
  */
 
 export type LocalFileRouterHandler = (
@@ -300,8 +300,8 @@ function defineGlobalIfMissing(key: string, value: any): void {
 }
 
 /**
- * Installs minimal browser/DOM globals on `globalThis` so Cocos Creator modules
- * can initialize cleanly in Node.js without a browser. Safe to call repeatedly.
+ * 在 `globalThis` 上安装最小化浏览器/DOM 全局对象，使 Cocos Creator 模块
+ * 能在无浏览器的 Node.js 环境中正常初始化。支持重复调用。
  */
 export function installHeadlessDomShim(): DomShimHandle {
     if (!shimInstalled) {

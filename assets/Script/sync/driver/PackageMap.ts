@@ -1,7 +1,7 @@
 /**
- * Static (1..9999) and Dynamic (10000+) NetGUID bidirectional registry
- * with deferred NetEntityRef binding support (Spec §6.4).
- * Zero engine ('cc') dependencies.
+ * 静态（1..9999）与动态（10000+）NetGUID 双向注册表，
+ * 支持延迟解析的 NetEntityRef 绑定（Spec §6.4）。
+ * 不依赖引擎（cc）。
  */
 
 import { INetEntity } from './INetEntity';
@@ -78,7 +78,7 @@ export class PackageMap {
         if (direct !== undefined) {
             return direct;
         }
-        // Support Layer 3 NetBehavior instances exposing `.netIdentity`
+        // 兼容暴露 `.netIdentity` 的 Layer 3 NetBehavior 实例
         if ('netIdentity' in entity && entity.netIdentity) {
             return this.entityToId.get(entity.netIdentity) ?? 0;
         }
@@ -86,8 +86,8 @@ export class PackageMap {
     }
 
     /**
-     * Resolves `netId` immediately if already bound, or queues `callback` to fire
-     * once `bindEntity(netId, entity)` is called.
+     * 若 `netId` 已绑定则立即触发回调；否则将 `callback` 挂起排队，
+     * 待后续调用 `bindEntity(netId, entity)` 时再触发。
      */
     public registerPendingBinding(
         netId: number,

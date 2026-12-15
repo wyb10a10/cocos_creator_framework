@@ -1,7 +1,7 @@
 /**
- * Standalone CLI entry point for the Headless Node.js Archero Dedicated Server.
+ * 无头 Node.js 弓箭传说专用服务器独立 CLI 入口。
  *
- * Usage:
+ * 用法：
  *   npm run server:archero
  *   PORT=8788 TICK_HZ=30 MAX_PLAYERS=4 BUILD_DIR=./build/web-desktop npm run server:archero
  */

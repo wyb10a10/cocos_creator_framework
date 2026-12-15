@@ -1,7 +1,6 @@
 /**
- * Clean Cocos Creator 3.7.3 WASD + Arrow keys + Spacebar Dash input component.
- * Zero global event bus pollution; emits normalized `(moveDirX, moveDirZ)` and dash triggers
- * directly to bound callbacks.
+ * 面向 Cocos Creator 3.7.3 的 WASD + 方向键 + 空格冲刺输入组件。
+ * 无全局事件总线污染，直接向绑定的回调派发归一化 `(moveDirX, moveDirZ)` 与冲刺触发事件。
  */
 
 import { _decorator, Component, EventKeyboard, input, Input, KeyCode } from 'cc';
@@ -13,7 +12,7 @@ export type KeyboardDashCallback = () => void;
 
 @ccclass('KeyboardMoveInput')
 export class KeyboardMoveInput extends Component {
-    /** Maps W / ArrowUp to +Z when false (default), or -Z when true. */
+    /** 为 false（默认）时 W / ArrowUp 映射到 +Z；为 true 时映射到 -Z。 */
     @property
     public invertZ: boolean = false;
 

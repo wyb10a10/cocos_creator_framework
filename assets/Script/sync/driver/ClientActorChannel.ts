@@ -1,7 +1,7 @@
 /**
- * Client-side per-entity replication channel with spawnEpoch generation lock
- * and 5-state async spawn barrier machine (Spec §6.3).
- * Zero engine ('cc') dependencies.
+ * 客户端单实体同步通道，包含 spawnEpoch 代数锁
+ * 以及五态异步生成屏障状态机（Spec §6.3）。
+ * 不依赖引擎（cc）。
  */
 
 import { UnreliableRpcOp } from '../core/PacketTypes';
@@ -101,8 +101,8 @@ export class ClientActorChannel {
     }
 
     /**
-     * Drains buffered operations sorted strictly by:
-     * (serverTick asc, phaseRank asc [fullReset -> ownerChange -> diff -> reliableRpc], arrivalOrder asc).
+     * 取出并清空缓冲操作，严格按以下优先级排序：
+     * (serverTick 升序, phaseRank 升序 [ownerChange -> fullReset -> diff -> reliableRpc], arrivalOrder 升序)。
      */
     public drainSortedPendingOps(): PendingChannelOp[] {
         if (this.pendingOps.length === 0) {

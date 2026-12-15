@@ -1,6 +1,6 @@
 /**
- * Area-Of-Interest (AOI) policies for ServerNetDriver entity filtering.
- * Zero engine ('cc') dependencies.
+ * 供 ServerNetDriver 进行实体可见性过滤的 AOI（Area-Of-Interest）策略。
+ * 不依赖引擎（cc）。
  */
 
 import { INetEntity } from './INetEntity';
@@ -10,8 +10,8 @@ export interface IAoiPolicy {
 }
 
 /**
- * Broadcasts every entity in the world to every connection.
- * Ideal for small arena/room games (Archero, brawl, co-op boss rooms).
+ * 全图广播策略：将世界中的所有实体同步给所有连接。
+ * 适合小房间/竞技场类游戏（如弓箭传说、乱斗、合作 Boss 房）。
  */
 export class GlobalBroadcastAoiPolicy implements IAoiPolicy {
     public gatherRelevantEntities(_connId: number, allEntities: Iterable<INetEntity>): Set<INetEntity> {
@@ -26,16 +26,16 @@ export class GlobalBroadcastAoiPolicy implements IAoiPolicy {
 export interface Grid2DAoiOptions {
     cellSize?: number;
     viewRadiusCells?: number;
-    /** Plane axes used from entity.getWorldPosition(): 'xz' (3D default) or 'xy' (2D). */
+    /** 从 entity.getWorldPosition() 取用的平面轴：'xz'（3D 默认）或 'xy'（2D） */
     plane?: 'xz' | 'xy';
-    /** Whether static scene entities are always relevant regardless of distance. */
+    /** 静态场景实体是否无视距离始终可见 */
     alwaysRelevantStatic?: boolean;
 }
 
 /**
- * 2D spatial grid AOI policy.
- * Uses explicit observer positions when registered via setObserverPosition(),
- * or automatically derives observer cell(s) from entities owned by `connId`.
+ * 2D 空间网格 AOI 策略。
+ * 若通过 setObserverPosition() 注册了显式观察点则优先使用；
+ * 否则自动根据 `connId` 所拥有的实体位置推导观察者所在格子。
  */
 export class Grid2DAoiPolicy implements IAoiPolicy {
     public readonly cellSize: number;
@@ -89,7 +89,7 @@ export class Grid2DAoiPolicy implements IAoiPolicy {
         for (let i = 0; i < list.length; i++) {
             const entity = list[i];
 
-            // Owned entities and (optionally) static scene entities are always relevant
+            // 自身拥有的实体及（按配置）静态场景实体始终保持可见
             if (entity.ownerConnId === connId) {
                 relevant.add(entity);
                 continue;
@@ -118,7 +118,7 @@ export class Grid2DAoiPolicy implements IAoiPolicy {
             }
         }
 
-        // Ensure children of relevant parents stay relevant (and parents of relevant children are included)
+        // 保证可见父实体的子实体保持可见，同时可见子实体的父实体也被纳入集合
         let changed = true;
         while (changed) {
             changed = false;

@@ -1,7 +1,7 @@
 /**
- * Layer 3 (sync/cocos) network entity anchor component implementing INetEntity (Spec §7.1–7.2).
- * Manages NetGUID identity, NetRole, PIE worldOriginOffset transform mapping,
- * frozen Bound-phase component scanning, and RPC delegation.
+ * Layer 3 (sync/cocos) 网络实体锚点组件，实现 INetEntity 契约（Spec §7.1–7.2）。
+ * 负责管理 NetGUID 身份、NetRole、PIE worldOriginOffset 坐标映射、
+ * Bound 阶段冻结式组件扫描以及 RPC 委派。
  */
 
 import { _decorator, Component } from 'cc';
@@ -33,13 +33,13 @@ export class NetIdentity extends Component implements INetEntity {
     public conditionEpoch: number = 1;
     public netRole: NetRole = NetRole.None;
 
-    /** Owning NetWorld reference bound during the Bound lifecycle stage. */
+    /** 在 Bound 生命周期阶段绑定的所属 NetWorld 引用 */
     public world: NetWorld | null = null;
 
-    /** Cached spatial isolation offset for PIE multi-world support (Spec §9.2). */
+    /** 缓存的 PIE 多世界空间隔离偏移量（Spec §9.2） */
     public worldOriginOffset: [number, number, number] = [0, 0, 0];
 
-    /** Connection ID of the client currently invoking a @serverRpc on this entity (0 if local/none). */
+    /** 当前正在该实体上触发 @serverRpc 的客户端连接 ID（本地调用或无调用时为 0） */
     public lastRpcSenderConnId: number = 0;
 
     private _entityReplicator: EntityReplicator | null = null;
@@ -61,8 +61,8 @@ export class NetIdentity extends Component implements INetEntity {
     }
 
     /**
-     * Re-scans the node subtree for replicated NetBehaviors.
-     * Refuses to mutate layout once frozen in Active state unless `force` is true.
+     * 重新扫描节点子树中的同步 NetBehavior 组件。
+     * 进入 Active 状态冻结布局后，除非显式传入 `force = true`，否则禁止修改布局。
      */
     public rebuildReplicator(
         registry: TypeRegistry = globalTypeRegistry,
@@ -173,7 +173,7 @@ export class NetIdentity extends Component implements INetEntity {
             world.worldOriginOffset[2],
         ];
         this.netRole = role;
-        // Scan and freeze component layout during Bound phase before activation
+        // 在 Bound 阶段（实体激活前）完成组件布局扫描并冻结
         if (!this._entityReplicator) {
             this._entityReplicator = new EntityReplicator(this.node, this, globalTypeRegistry);
         }
@@ -211,5 +211,5 @@ export class NetIdentity extends Component implements INetEntity {
     }
 }
 
-// Mark NetIdentity prototype (inherited by NodeSync and any custom subclass) for nested truncation detection.
+// 在 NetIdentity 原型上打标（NodeSync 及自定义子类均会继承），用于嵌套截断检测
 (NetIdentity.prototype as any)[NET_IDENTITY_MARKER] = true;

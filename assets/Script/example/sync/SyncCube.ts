@@ -32,10 +32,10 @@ export default class SyncCube extends NetBehavior {
     @property([CCInteger])
     public cubePos: number[] = [0, 0, 0];
 
-    /** Diagnostic counter incremented each time an @replicated property triggers onCubeStateRep. */
+    /** 诊断计数器：每次 @replicated 属性触发 onCubeStateRep 时递增。 */
     public onRepCount: number = 0;
 
-    /** Diagnostic log of multicast FX events received on client/listen-server. */
+    /** 诊断日志：记录客户端或 Listen-Server 收到的多播特效事件。 */
     public multicastEffects: string[] = [];
 
     public override onLoad(): void {
@@ -54,8 +54,8 @@ export default class SyncCube extends NetBehavior {
     }
 
     /**
-     * Owner client -> Server RPC demonstrating authoritative state mutation + multicast FX.
-     * Optional parameters allow deterministic testing; omitted parameters randomize state.
+     * 属主客户端 -> 服务端 RPC，演示权威状态修改与多播特效触发。
+     * 传入可选参数便于确定性测试；省略时随机生成状态。
      */
     @serverRpc({ reliable: true })
     public requestRandomize(newName?: string, newX?: number, newPos?: number[]): void {

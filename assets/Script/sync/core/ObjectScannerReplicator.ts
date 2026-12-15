@@ -31,15 +31,14 @@ export type ContainerReplicatorBuilder = (
 
 const containerBuilders = new Map<ContainerKind, ContainerReplicatorBuilder>();
 
-/** Registers a container builder (wired by ArrayReplicators and SetMapReplicators). */
+/** 注册容器同步器构造器（供 ArrayReplicators 与 SetMapReplicators 扩展接入） */
 export function registerContainerBuilder(kind: ContainerKind, builder: ContainerReplicatorBuilder): void {
     containerBuilders.set(kind, builder);
 }
 
 /**
- * Creates a sub-replicator for a property value based on explicit container schema,
- * pluggable TypeRegistry custom adapters, or nested @netClass/@replicated layouts.
- * Returns null for scalar/primitive properties or entity references.
+ * 根据显式容器定义、TypeRegistry 自定义类型适配器或嵌套的 @netClass/@replicated 布局，
+ * 为属性值创建子同步器；标量/原始类型或实体引用属性返回 null。
  */
 export function createPropertyReplicator(
     value: any,
@@ -189,10 +188,10 @@ export function hasShallowContainerChanged(before: any, after: any): boolean {
 }
 
 /**
- * Polling/scanning object replicator following strict read/write separation:
- * - captureChanges(ver): single server-side mutation pass per tick
- * - buildFullSnapshot(ctx) / buildDiff(fromVer, toVer, ctx): pure read-only per-connection views
- * - applyDiff(diff, ctx): client-side application with batched OnRep notifications
+ * 严格遵循读写分离原则的轮询/扫描式对象同步器：
+ * - captureChanges(ver)：服务端每帧执行一次的写阶段变更采集
+ * - buildFullSnapshot(ctx) / buildDiff(fromVer, toVer, ctx)：按连接生成的纯只读视图
+ * - applyDiff(diff, ctx)：客户端应用差异，并批量收集 OnRep 回调通知
  */
 export class ObjectScannerReplicator implements IReplicator {
     protected target: any;
@@ -293,7 +292,7 @@ export class ObjectScannerReplicator implements IReplicator {
                 }
                 return false;
             }
-            // Target object/container reference was replaced
+            // 目标对象/容器引用已被整体替换
             if (rawVal === null || rawVal === undefined || isSimpleType(rawVal)) {
                 slot.subReplicator = null;
                 slot.snapshotValue =
@@ -310,7 +309,7 @@ export class ObjectScannerReplicator implements IReplicator {
             return true;
         }
 
-        // Currently scalar / null
+        // 当前槽位为标量或空值
         if (rawVal !== null && rawVal !== undefined && !isSimpleType(rawVal)) {
             const newSub = createPropertyReplicator(rawVal, meta, this.registry);
             if (newSub) {
@@ -363,7 +362,7 @@ export class ObjectScannerReplicator implements IReplicator {
                     hasAny = true;
                 }
             } else if (rawVal !== null && rawVal !== undefined && !isSimpleType(rawVal)) {
-                // Pure read-only fallback when mutated before captureChanges
+                // 若在调用 captureChanges 之前目标已被修改，此处走纯只读临时构建回退
                 const tempSub = createPropertyReplicator(rawVal, meta, this.registry);
                 if (tempSub) {
                     const snap = tempSub.buildFullSnapshot(ctx);
@@ -475,7 +474,7 @@ export class ObjectScannerReplicator implements IReplicator {
                 continue;
             }
 
-            // Container or nullable nested object becoming non-null
+            // 容器或可空嵌套对象由空变为非空对象
             if (incoming !== null && incoming !== undefined && typeof incoming === 'object') {
                 if (meta.container !== undefined) {
                     const prev = this.target[meta.name];
@@ -582,7 +581,7 @@ export class ObjectScannerReplicator implements IReplicator {
         let inSyncPhase = true;
         const assign = (resolvedObj: any) => {
             if (!inSyncPhase && slot.expectedRefNetId !== netId) {
-                // Superseded by a newer reference assignment before late AOI bind completed!
+                // 在延迟 AOI 绑定完成前已被更新的引用赋值覆盖，直接忽略过期回调
                 return;
             }
             const prev = this.target[meta.name] ?? null;

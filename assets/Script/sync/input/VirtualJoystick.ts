@@ -1,8 +1,8 @@
 /**
- * Clean Cocos Creator 3.7.3 adaptation of `origin/joystick:assets/Script/joystick/Joystick.ts`.
+ * 面向 Cocos Creator 3.7.3 精简重构的虚拟摇杆组件（源自 `origin/joystick:assets/Script/joystick/Joystick.ts`）。
  *
- * Removes the global `eventInst` singleton pollution and emits normalized `(moveDirX, moveDirZ)`
- * directly to bound listeners (such as ArcheroHero or CharacterMovementSync).
+ * 移除了全局 `eventInst` 单例事件总线污染，直接向绑定的监听者
+ * （如 ArcheroHero 或 CharacterMovementSync）派发归一化 `(moveDirX, moveDirZ)` 方向输入。
  */
 
 import {
@@ -67,7 +67,7 @@ export class VirtualJoystick extends Component {
     @property
     public deadZone: number = 0.08;
 
-    /** Maps 2D screen +Y upward drag to 3D -Z (top-down forward) when true, or +Z when false. */
+    /** 为 true 时将 2D 屏幕向上（+Y）拖动映射为 3D -Z（俯视角前向）；为 false 时映射为 +Z。 */
     @property
     public invertZ: boolean = false;
 
@@ -118,7 +118,7 @@ export class VirtualJoystick extends Component {
         this._listeners.clear();
     }
 
-    /** Programmatic helper for tests and virtual overlays. */
+    /** 供测试与虚拟覆盖层使用的编程式输入接口。 */
     public setProgrammaticInput(dirX: number, dirZ: number): void {
         const len = Math.hypot(dirX, dirZ);
         if (len <= this.deadZone) {

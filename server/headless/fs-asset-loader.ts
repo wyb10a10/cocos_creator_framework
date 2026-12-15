@@ -1,10 +1,10 @@
 /**
- * Headless filesystem asset loader for Cocos Creator Web build bundles (Spec §9.1).
+ * 面向 Cocos Creator Web 构建包的无头文件系统资源加载器（Spec §9.1）。
  *
- * - `.json`, `.prefab`, `.scene`, `.cconb`, `.anim`: read directly via `fs.promises.readFile`.
- * - Textures (`.png`, `.jpg`, `.jpeg`, `.webp`, `.astc`, `.pkm`, etc.) and audio
- *   (`.mp3`, `.ogg`, `.wav`, etc.): intercepted immediately with zero disk/pixel/audio
- *   decoding CPU or RAM, returning lightweight 1x1 / 0-duration stub descriptors.
+ * - `.json`、`.prefab`、`.scene`、`.cconb`、`.anim`：直接通过 `fs.promises.readFile` 读取。
+ * - 纹理（`.png`、`.jpg`、`.jpeg`、`.webp`、`.astc`、`.pkm` 等）与音频
+ *   （`.mp3`、`.ogg`、`.wav` 等）：直接拦截，零磁盘/像素/音频解码 CPU 与内存开销，
+ *   返回轻量的 1x1 / 0 时长桩描述符。
  */
 
 import fs from 'node:fs';
@@ -178,7 +178,7 @@ export class HeadlessAssetLoader {
             try {
                 parsed = JSON.parse(text);
             } catch {
-                // Keep raw text if asset uses non-JSON format
+                // 若资源不是 JSON 格式，则保留原始文本
             }
             return {
                 stubbed: false,
@@ -201,8 +201,8 @@ export class HeadlessAssetLoader {
     }
 
     /**
-     * Hooks Cocos Creator's `cc.assetManager.downloader` and `cc.assetManager.parser`
-     * so engine asset requests resolve via local filesystem and zero-decode stubs.
+     * 挂载到 Cocos Creator 的 `cc.assetManager.downloader` 与 `cc.assetManager.parser`，
+     * 使引擎资源请求经由本地文件系统与零解码桩对象解析。
      */
     public attachToCocosAssetManager(ccModule: any): void {
         const assetManager = ccModule?.assetManager;
@@ -256,7 +256,7 @@ export class HeadlessAssetLoader {
     }
 
     /**
-     * Returns an XHR-compatible local router for `dom-shim.ts`.
+     * 返回供 `dom-shim.ts` 使用的 XHR 兼容本地文件路由函数。
      */
     public createXhrRouter(): (
         url: string,

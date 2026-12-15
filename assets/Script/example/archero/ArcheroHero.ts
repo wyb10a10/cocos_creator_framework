@@ -1,11 +1,8 @@
 /**
- * Archero-style networked hero component featuring the signature Stop-and-Shoot mechanic:
- * - While moving (`|moveDir| > 0.05`) or dashing/knocked back: cancels bow wind-up,
- *   faces movement direction (`running`), and clears aim lock.
- * - The instant the hero stops (`|moveDir| <= 0.05` & Idle): automatically acquires the
- *   nearest living monster with unobstructed line of sight (falling back to nearest living
- *   monster if all are behind walls), rotates toward it (`idleAim`), and fires multi-arrow
- *   wall-bouncing volleys via `ProjectileSyncManager`.
+ * 弓箭传说风格联机英雄组件，实现标志性的“停步射击（Stop-and-Shoot）”机制：
+ * - 移动中（`|moveDir| > 0.05`）或冲刺/击退时：打断拉弓前摇、朝向移动方向（`running`），并清除锁定目标。
+ * - 停止瞬间（`|moveDir| <= 0.05` 且 Idle）：自动锁定视线无遮挡的最近存活怪物（若均在掩体后则退化为最近存活怪物），
+ *   转向目标（`idleAim`），并通过 `ProjectileSyncManager` 发射多箭墙体反弹齐射。
  */
 
 import { _decorator } from 'cc';
@@ -35,8 +32,8 @@ export interface ArcheroUpgradeConfig {
 }
 
 /**
- * Selects the nearest living candidate with unobstructed line of sight,
- * falling back to the nearest living candidate overall when all are behind cover.
+ * 优先选择视线无遮挡的最近存活候选目标；
+ * 若所有候选目标均被掩体遮挡，则退化为选择距离最近的存活目标。
  */
 export function selectArcheroTarget(
     originX: number,
@@ -97,7 +94,7 @@ export class ArcheroHero extends NetBehavior {
     @property
     public autoRespawnOnDeath: boolean = true;
 
-    // ── Replicated hero stats & upgrades ─────────────────────────────────────
+    // ── 同步的英雄属性与强化配置 ─────────────────────────────────────────────
 
     @replicated()
     public hp: number = 100;
@@ -126,13 +123,13 @@ export class ArcheroHero extends NetBehavior {
     @replicated()
     public playerSlot: number = 1;
 
-    // ── Internal combat timers (Authority) ───────────────────────────────────
+    // ── 内部战斗计时器（Authority） ──────────────────────────────────────────
 
     private windupElapsedMs: number = 0;
     private fireCooldownRemainingMs: number = 0;
     private lastDamageFlashTimerMs: number = 0;
 
-    // Local client input state (AutonomousProxy)
+    // 客户端本地输入状态（AutonomousProxy）
     private inputDirX: number = 0;
     private inputDirZ: number = 0;
 
@@ -151,8 +148,8 @@ export class ArcheroHero extends NetBehavior {
     }
 
     /**
-     * [AutonomousProxy] Evaluates local Stop-and-Shoot aim state and feeds
-     * `CharacterMovementSync.setLocalInput` before stepping local prediction.
+     * [AutonomousProxy] 在执行本地预测前，计算本地停步射击瞄准状态
+     * 并写入 `CharacterMovementSync.setLocalInput`。
      */
     public updateLocalInputAndAim(
         candidates: ReadonlyArray<AimTargetCandidate>,
@@ -164,13 +161,13 @@ export class ArcheroHero extends NetBehavior {
 
         const mag = Math.hypot(this.inputDirX, this.inputDirZ);
         if (mag > 0.05) {
-            // Moving: cancel stop-and-shoot wind-up & face movement direction
+            // 移动中：取消停步射击前摇并朝向移动方向
             const moveYaw = dirToYawDeg(this.inputDirX, this.inputDirZ);
             move.setLocalInput(this.inputDirX, this.inputDirZ, moveYaw, MoveInputFlags.None);
             return;
         }
 
-        // Stopped: auto-acquire nearest living target and aim at it
+        // 停止时：自动锁定最近存活目标并转向瞄准
         const pos = move.getLogicalPosition();
         const target = selectArcheroTarget(pos.x, pos.z, candidates, arena);
         if (target && move.getMoveMode() === MoveMode.Idle && this.hp > 0) {
@@ -182,8 +179,8 @@ export class ArcheroHero extends NetBehavior {
     }
 
     /**
-     * [Authority] Runs server-authoritative Stop-and-Shoot target acquisition,
-     * wind-up cancellation while moving, and volley firing through `ProjectileSyncManager`.
+     * [Authority] 执行服务端权威的停步射击目标锁定、移动打断前摇，
+     * 并通过 `ProjectileSyncManager` 发射箭矢齐射。
      */
     public stepServerCombat(
         dtSec: number,
@@ -214,7 +211,7 @@ export class ArcheroHero extends NetBehavior {
         const isMovingOrForced = mode !== MoveMode.Idle || speed > 0.25;
 
         if (isMovingOrForced) {
-            // Signature Archero mechanic: movement immediately cancels bow wind-up
+            // 弓箭传说标志机制：一旦移动立即打断拉弓前摇
             this.windupElapsedMs = 0;
             this.lockedTargetNetId = 0;
             return 0;
@@ -238,7 +235,7 @@ export class ArcheroHero extends NetBehavior {
         const dirZ = aimDz / aimLen;
         const aimYaw = dirToYawDeg(dirX, dirZ);
 
-        // Keep authoritative facing aligned with auto-locked target while stopped
+        // 停步时保持权威朝向对准自动锁定的目标
         move.syncAuthorityAim(aimYaw, true);
 
         this.windupElapsedMs += dtMs;
@@ -257,7 +254,7 @@ export class ArcheroHero extends NetBehavior {
         const startBulletId = projectileMgr.allocateBulletIds(arrowCount);
         const serverTimeMs = this.netIdentity?.world?.serverTimeMs ?? 0;
 
-        // Spawn slightly ahead of hero center along aim direction
+        // 沿瞄准方向在英雄中心前方略微偏移处生成箭矢
         const muzzleOffset = Math.min(move.radius + 0.12, Math.max(0.2, aimLen * 0.4));
         const spawns = buildArcheroFanVolley({
             startBulletId,
@@ -288,7 +285,7 @@ export class ArcheroHero extends NetBehavior {
     }
 
     /**
-     * [Authority] Applies damage to the hero. Optionally respawns at safe center if enabled.
+     * [Authority] 对英雄施加伤害；若开启自动复活，死亡时传送回安全点满血重生。
      */
     public applyDamage(amount: number): boolean {
         if (!this.hasAuthority || amount <= 0) return false;
@@ -305,7 +302,7 @@ export class ArcheroHero extends NetBehavior {
     }
 
     /**
-     * [Client -> Server] Updates Archero bow upgrade configuration on Authority.
+     * [Client -> Server] 在 Authority 端更新弓箭传说弓箭强化配置。
      */
     @serverRpc({ reliable: true, policy: RpcPolicy.OwnerOnly })
     public setUpgradeRpc(

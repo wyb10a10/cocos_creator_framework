@@ -1,11 +1,11 @@
 /**
- * Browser entry point for the Live Archero Multiplayer Sandbox.
+ * 实时弓箭传说多人沙盒浏览器入口。
  *
- * Supports two seamlessly switchable live modes running the EXACT production TypeScript stack:
- * 1. **Local 3-Pane Lab (Loopback)**: 1 Server + 2 Clients side-by-side with weak-network sliders.
- * 2. **Live Dedicated Server (WebSocket Co-op)**: connects via real `WebSocketTransportClient` +
- *    `BinaryCodec` + `ClientNetDriver` to the standalone Node.js Dedicated Server (`ws://<host>:8788`),
- *    letting multiple browser tabs / LAN players control distinct colored heroes together in real time.
+ * 支持两种可无缝切换的实时模式，均运行完全一致的生产级 TypeScript 同步栈：
+ * 1. **本地三栏实验室（Loopback）**：1 服务端 + 2 客户端并排运行，配弱网参数滑块。
+ * 2. **实时专用服务器（WebSocket Co-op）**：通过真实 `WebSocketTransportClient` +
+ *    `BinaryCodec` + `ClientNetDriver` 连接独立 Node.js Dedicated Server（`ws://<host>:8788`），
+ *    支持多个浏览器标签页或局域网玩家实时操控不同颜色的英雄同房协作。
  */
 
 import { Node } from 'cc';
@@ -143,17 +143,17 @@ const ANIM_BADGE_COLORS: Record<string, { bg: string; fg: string }> = {
 };
 
 const PLAYER_SLOT_COLORS: ReadonlyArray<string> = [
-    '#0ea5e9', // P1 Cyan
-    '#10b981', // P2 Emerald
-    '#a855f7', // P3 Violet
-    '#f59e0b', // P4 Amber
-    '#ec4899', // P5 Pink
-    '#14b8a6', // P6 Teal
+    '#0ea5e9', // P1 青蓝
+    '#10b981', // P2 翠绿
+    '#a855f7', // P3 紫罗兰
+    '#f59e0b', // P4 琥珀黄
+    '#ec4899', // P5 玫红
+    '#14b8a6', // P6 青绿
 ];
 
 /**
- * Self-contained real WebSocket co-op client session connecting to the standalone Node.js
- * `DedicatedServer` with `WebSocketTransportClient` + `BinaryCodec` + `ClientNetDriver`.
+ * 自包含的真实 WebSocket 合作客户端会话，使用 `WebSocketTransportClient` +
+ * `BinaryCodec` + `ClientNetDriver` 连接独立 Node.js `DedicatedServer`。
  */
 class LiveCoopClientSession {
     public readonly arena: ArenaCollision;
@@ -319,7 +319,7 @@ class LiveCoopClientSession {
                 localHero.setMoveInput(this.dirX, this.dirZ);
                 localHero.updateLocalInputAndAim(candidates, this.arena);
 
-                // Sync current skill toggles once the local hero spawns on a newly joined server
+                // 本地英雄在新加入的服务端生成后，立即同步当前技能强化开关
                 const heroNetId = localHero.netIdentity?.netId ?? 0;
                 if (this.pendingUpgrades && heroNetId > 0 && this.upgradesAppliedToHeroNetId !== heroNetId) {
                     const u = this.pendingUpgrades;
@@ -463,7 +463,7 @@ export async function mountArcheroSandbox(): Promise<ArcheroSandboxHandle> {
         autoRespawnWave: true,
         arena,
         networkSim: {
-            latencyMs: 40, // 80ms RTT = 40ms one-way
+            latencyMs: 40, // 80ms RTT = 40ms 单向延迟
             jitterMs: 15,
             packetLossRate: 0.05,
             seed: 20261214,
@@ -472,7 +472,7 @@ export async function mountArcheroSandbox(): Promise<ArcheroSandboxHandle> {
 
     await room.init();
 
-    // Enable wall-bounce x2 by default so players immediately experience Archero ricochets
+    // 默认开启 2 次墙体反弹，让玩家打开沙盒即可体验弹射效果
     room.setHeroUpgrades(0, {
         frontArrows: 1,
         diagonalArrows: 0,
@@ -510,7 +510,7 @@ export async function mountArcheroSandbox(): Promise<ArcheroSandboxHandle> {
         live: new PaneTrailTracker(),
     };
 
-    // ── Mode switch DOM elements ─────────────────────────────────────────────
+    // ── 模式切换相关 DOM 元素 ────────────────────────────────────────────────
     const btnModeLoopback = doc.getElementById('btn-mode-loopback');
     const btnModeLive = doc.getElementById('btn-mode-live');
     const loopbackNetControls = doc.getElementById('loopback-net-controls');
@@ -554,7 +554,7 @@ export async function mountArcheroSandbox(): Promise<ArcheroSandboxHandle> {
     };
     liveSession.onStatusChange = updateLiveStatusBadge;
 
-    // ── Input state: Keyboard (WASD/Arrows + Space) + Virtual Joysticks ──────
+    // ── 输入状态：键盘（WASD / 方向键 + 空格）与虚拟摇杆 ─────────────────────
     const pressedKeys = new Set<string>();
     let joyActive = false;
     let joyDirX = 0;
@@ -635,7 +635,7 @@ export async function mountArcheroSandbox(): Promise<ArcheroSandboxHandle> {
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onBlur);
 
-    // ── Virtual Joystick & Direct Canvas Drag helper ─────────────────────────
+    // ── 虚拟摇杆与画布直接拖拽辅助 ───────────────────────────────────────────
     const JOY_RADIUS = 44;
 
     const bindJoystickWidget = (baseEl: HTMLElement | null, knobEl: HTMLElement | null): ((dx: number, dy: number) => void) => {
@@ -666,7 +666,7 @@ export async function mountArcheroSandbox(): Promise<ArcheroSandboxHandle> {
                 joyDirZ = 0;
             } else {
                 joyDirX = nx * mag;
-                joyDirZ = -ny * mag; // screen -Y is arena +Z (up)
+                joyDirZ = -ny * mag; // 屏幕 -Y 对应竞技场 +Z（上方）
             }
             joyActive = true;
             pushCombinedInput();
@@ -751,7 +751,7 @@ export async function mountArcheroSandbox(): Promise<ArcheroSandboxHandle> {
     bindCanvasDrag(c1Canvas, updateLoopbackKnob);
     bindCanvasDrag(liveCanvas, updateLiveKnob);
 
-    // ── Control Bar bindings ─────────────────────────────────────────────────
+    // ── 控制栏事件绑定 ───────────────────────────────────────────────────────
     const rttSlider = doc.getElementById('slider-rtt') as HTMLInputElement | null;
     const jitterSlider = doc.getElementById('slider-jitter') as HTMLInputElement | null;
     const lossSlider = doc.getElementById('slider-loss') as HTMLInputElement | null;
@@ -777,7 +777,7 @@ export async function mountArcheroSandbox(): Promise<ArcheroSandboxHandle> {
     lossSlider?.addEventListener('input', syncNetConfig);
     syncNetConfig();
 
-    // Skill toggles
+    // 技能强化开关
     const toggleFront = doc.getElementById('toggle-front') as HTMLInputElement | null;
     const toggleDiag = doc.getElementById('toggle-diag') as HTMLInputElement | null;
     const toggleBounce = doc.getElementById('toggle-bounce') as HTMLInputElement | null;
@@ -801,7 +801,7 @@ export async function mountArcheroSandbox(): Promise<ArcheroSandboxHandle> {
     toggleBounce?.addEventListener('change', syncUpgrades);
     togglePierce?.addEventListener('change', syncUpgrades);
 
-    // Action buttons
+    // 操作按钮
     btnSpawnWave?.addEventListener('click', () => {
         if (activeMode === 'loopback') {
             room.spawnMonsterWave(3);
@@ -827,7 +827,7 @@ export async function mountArcheroSandbox(): Promise<ArcheroSandboxHandle> {
         }
     });
 
-    // Live WebSocket connect/disconnect buttons
+    // 实时 WebSocket 连接/断开按钮
     const triggerLiveConnect = (): void => {
         const url = wsUrlInput?.value?.trim() || defaultWsUrl;
         const roomId = roomIdInput?.value?.trim() || '';
@@ -839,7 +839,7 @@ export async function mountArcheroSandbox(): Promise<ArcheroSandboxHandle> {
         liveSession.disconnect();
     });
 
-    // ── Live /health Polling ─────────────────────────────────────────────────
+    // ── 实时 /health 健康检查轮询 ────────────────────────────────────────────
     let healthTimer: ReturnType<typeof setInterval> | null = null;
     const pollServerHealth = (): void => {
         if (activeMode !== 'live' || typeof fetch !== 'function') return;
@@ -859,11 +859,11 @@ export async function mountArcheroSandbox(): Promise<ArcheroSandboxHandle> {
                 }
             })
             .catch(() => {
-                // Server not running yet; ignore silently
+                // 服务端尚未启动时静默忽略
             });
     };
 
-    // ── Cached Canvas Geometry (eliminates 60FPS forced synchronous DOM reflow!) ──
+    // ── 缓存画布尺寸信息（避免 60FPS 下触发强制同步 DOM 重排） ───────────────
     interface CachedCanvasMetrics {
         ctx: CanvasRenderingContext2D;
         cssW: number;
@@ -906,7 +906,7 @@ export async function mountArcheroSandbox(): Promise<ArcheroSandboxHandle> {
     }
     window.addEventListener('resize', refreshAllCanvasMetrics);
 
-    // ── Mode Switcher ────────────────────────────────────────────────────────
+    // ── 模式切换器 ───────────────────────────────────────────────────────────
     const setMode = (nextMode: SandboxMode): void => {
         activeMode = nextMode;
         const isLive = nextMode === 'live';
@@ -953,14 +953,14 @@ export async function mountArcheroSandbox(): Promise<ArcheroSandboxHandle> {
             }
         }
 
-        // Refresh canvas metrics once stage visibility updates
+        // 舞台显隐切换完成后刷新画布几何尺寸
         refreshAllCanvasMetrics();
     };
 
     btnModeLoopback?.addEventListener('click', () => setMode('loopback'));
     btnModeLive?.addEventListener('click', () => setMode('live'));
 
-    // ── Telemetry HUD elements ───────────────────────────────────────────────
+    // ── 遥测 HUD 元素 ────────────────────────────────────────────────────────
     const hudTick = doc.getElementById('hud-tick');
     const hudBw = doc.getElementById('hud-bw');
     const hudArrows = doc.getElementById('hud-arrows');
@@ -983,7 +983,7 @@ export async function mountArcheroSandbox(): Promise<ArcheroSandboxHandle> {
     const liveClockMs = doc.getElementById('live-clock-ms');
     const liveReconciles = doc.getElementById('live-reconciles');
 
-    // ── Canvas rendering helper ──────────────────────────────────────────────
+    // ── Canvas 绘制辅助函数 ──────────────────────────────────────────────────
     const renderPane = (
         canvas: HTMLCanvasElement | null,
         snapshot: WorldRenderSnapshot,
@@ -1014,15 +1014,15 @@ export async function mountArcheroSandbox(): Promise<ArcheroSandboxHandle> {
         const toScreenX = (wx: number): number => offsetX + (wx - arena.bounds.minX) * scale;
         const toScreenY = (wz: number): number => offsetY + (arena.bounds.maxZ - wz) * scale;
 
-        // Background
+        // 背景填充
         ctx.fillStyle = '#090e1a';
         ctx.fillRect(0, 0, cssW, cssH);
 
-        // Arena floor
+        // 竞技场地面
         ctx.fillStyle = '#0f172a';
         ctx.fillRect(offsetX, offsetY, drawW, drawH);
 
-        // Tactical grid (2m cells)
+        // 战术网格（每格 2m）
         ctx.strokeStyle = 'rgba(51, 65, 85, 0.35)';
         ctx.lineWidth = 1;
         ctx.beginPath();
@@ -1038,7 +1038,7 @@ export async function mountArcheroSandbox(): Promise<ArcheroSandboxHandle> {
         }
         ctx.stroke();
 
-        // Arena outer wall frame
+        // 竞技场外墙边框
         ctx.strokeStyle = isCoopCanvas
             ? '#10b981'
             : snapshot.pane === 'server'
@@ -1049,7 +1049,7 @@ export async function mountArcheroSandbox(): Promise<ArcheroSandboxHandle> {
         ctx.lineWidth = 2;
         ctx.strokeRect(offsetX, offsetY, drawW, drawH);
 
-        // Obstacles (pillars & central cover wall)
+        // 障碍物（立柱与中央掩体墙）
         for (let i = 0; i < arena.obstacles.length; i++) {
             const obs = arena.obstacles[i];
             const x1 = toScreenX(obs.minX);
@@ -1068,7 +1068,7 @@ export async function mountArcheroSandbox(): Promise<ArcheroSandboxHandle> {
             ctx.strokeRect(x1 + 0.5, y1 + 0.5, w - 1, h - 1);
         }
 
-        // Server pane: draw monster A* pathfinding waypoints & lines
+        // 服务端面板：绘制怪物 A* 寻路航点与路径虚线
         if (!isCoopCanvas && snapshot.pane === 'server') {
             for (let i = 0; i < snapshot.monsters.length; i++) {
                 const m = snapshot.monsters[i];
@@ -1098,7 +1098,7 @@ export async function mountArcheroSandbox(): Promise<ArcheroSandboxHandle> {
             }
         }
 
-        // Update projectile trails & draw arrows
+        // 更新投射物尾迹并绘制箭矢
         trailTracker.update(snapshot.projectiles);
         for (let i = 0; i < snapshot.projectiles.length; i++) {
             const p = snapshot.projectiles[i];
@@ -1149,7 +1149,7 @@ export async function mountArcheroSandbox(): Promise<ArcheroSandboxHandle> {
             ctx.restore();
         }
 
-        // Draw monsters
+        // 绘制怪物
         const monsterMap = new Map<number, RenderMonsterSnapshot>();
         for (let i = 0; i < snapshot.monsters.length; i++) {
             const m = snapshot.monsters[i];
@@ -1179,13 +1179,13 @@ export async function mountArcheroSandbox(): Promise<ArcheroSandboxHandle> {
             drawHpBar(ctx, mx, my - r - 8, 26, 4, m.hp / Math.max(1, m.maxHp), '#f87171');
         }
 
-        // Draw heroes
+        // 绘制英雄
         for (let i = 0; i < snapshot.heroes.length; i++) {
             const h = snapshot.heroes[i];
             drawHero(ctx, h, snapshot.pane, monsterMap, toScreenX, toScreenY, scale, isCoopCanvas);
         }
 
-        // Draw hit sparks & knockback shockwaves
+        // 绘制命中火花与击退冲击波
         for (let i = 0; i < snapshot.effects.length; i++) {
             const ef = snapshot.effects[i];
             const progress = Math.min(1, ef.ageSec / Math.max(0.01, ef.durationSec));
@@ -1218,7 +1218,7 @@ export async function mountArcheroSandbox(): Promise<ArcheroSandboxHandle> {
             ctx.restore();
         }
 
-        // Overlay disconnect hint on Live canvas when not connected
+        // 实时模式未连接时在画布上叠加断连提示遮罩
         if (isCoopCanvas && liveSession.status !== 'connected') {
             ctx.save();
             ctx.fillStyle = 'rgba(2, 6, 23, 0.62)';
@@ -1240,7 +1240,7 @@ export async function mountArcheroSandbox(): Promise<ArcheroSandboxHandle> {
         ctx.restore();
     };
 
-    let hudAccumSec = 999; // force initial HUD text render
+    let hudAccumSec = 999; // 强制首帧立即刷新 HUD 文本
     const setTextIfChanged = (el: HTMLElement | null, val: string): void => {
         if (el && el.textContent !== val) {
             el.textContent = val;
@@ -1337,7 +1337,7 @@ export async function mountArcheroSandbox(): Promise<ArcheroSandboxHandle> {
         }
     };
 
-    // ── 60/120FPS RAF loop ───────────────────────────────────────────────────
+    // ── 60/120FPS 浏览器渲染主循环 ───────────────────────────────────────────
     let rafId = 0;
     let lastTs = performance.now();
     let stopped = false;
@@ -1407,7 +1407,7 @@ function drawHero(
     const lx = toScreenX(h.logicalX);
     const ly = toScreenY(h.logicalZ);
 
-    // Local AutonomousProxy hero: show authoritative & logical ghosts to illustrate reconciliation smoothing
+    // 本地 AutonomousProxy 英雄：绘制权威位置与逻辑位置虚影，直观展示校正平滑过程
     if ((pane === 'client1' && !isCoopCanvas) || (isCoopCanvas && h.isLocal)) {
         const ax = toScreenX(h.authX);
         const ay = toScreenY(h.authZ);
@@ -1435,7 +1435,7 @@ function drawHero(
         ctx.restore();
     }
 
-    // Auto-aim targeting reticle & laser line
+    // 自动瞄准准星与激光瞄准线
     if (h.lockedTargetNetId > 0) {
         const target = monsterMap.get(h.lockedTargetNetId);
         if (target && target.isAlive) {
@@ -1461,7 +1461,7 @@ function drawHero(
         }
     }
 
-    // Co-op mode local hero outer glow ring
+    // 多人合作模式下的本地英雄外圈光环
     if (isCoopCanvas && h.isLocal) {
         ctx.save();
         ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
@@ -1472,7 +1472,7 @@ function drawHero(
         ctx.restore();
     }
 
-    // Hero circle color (playerSlot palette in Co-op mode, pane palette in Loopback Lab)
+    // 英雄主体配色（合作模式按 playerSlot 配色，回环实验室按面板角色配色）
     const isKnockback = h.moveMode === MoveMode.ForcedKnockback;
     const isDash = h.moveMode === MoveMode.Dashing;
     const slotColor =
@@ -1496,7 +1496,7 @@ function drawHero(
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    // Bow facing indicator
+    // 弓箭朝向指示线
     const dir = yawDegToDir(h.yaw);
     ctx.strokeStyle = '#fef08a';
     ctx.lineWidth = 2.5;
@@ -1505,10 +1505,10 @@ function drawHero(
     ctx.lineTo(vx + dir.x * (r + 7), vy - dir.z * (r + 7));
     ctx.stroke();
 
-    // HP bar
+    // 血条
     drawHpBar(ctx, vx, vy - r - 9, 30, 4.5, h.hp / Math.max(1, h.maxHp), '#22c55e');
 
-    // Label below hero
+    // 英雄脚下状态标签
     const labelText = isCoopCanvas
         ? h.isLocal
             ? `YOU (P${h.playerSlot}) · ${h.animState}`
@@ -1545,7 +1545,7 @@ function drawHpBar(
     ctx.fillRect(cx - w * 0.5, y, w * clamped, h);
 }
 
-// Auto-bootstrap in browser environments
+// 浏览器环境下自动引导挂载
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     (window as any).mountArcheroSandbox = mountArcheroSandbox;
     const boot = (): void => {

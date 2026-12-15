@@ -25,7 +25,7 @@ export interface PieInitOptions {
 
 @ccclass('SyncUI')
 export class SyncUI extends Component {
-    // Legacy Inspector slots preserved for scene compatibility
+    // 保留旧版 Inspector 属性槽位以兼容既有场景
     @property({ type: ServerReplicator })
     public serverReplicator: ServerReplicator | null = null;
 
@@ -38,7 +38,7 @@ export class SyncUI extends Component {
     @property({ type: Button })
     public syncButton: Button | null = null;
 
-    // Dual-world PIE configuration properties
+    // 双世界 PIE 配置属性
     @property({ type: Node })
     public serverRoot: Node | null = null;
 
@@ -79,8 +79,8 @@ export class SyncUI extends Component {
     }
 
     /**
-     * Initializes an in-process PIE dual-world session (ServerNetWorld + ClientNetWorld)
-     * connected via LoopbackHub with configurable latency and packet-loss simulation.
+     * 初始化进程内 PIE 双世界会话（ServerNetWorld + ClientNetWorld），
+     * 通过 LoopbackHub 连接，支持可配置的延迟与丢包模拟。
      */
     public async initPie(opts?: PieInitOptions): Promise<void> {
         registerCocosTypes();
@@ -130,7 +130,7 @@ export class SyncUI extends Component {
     }
 
     /**
-     * Attaches a node carrying NetIdentity / NodeSync into the PIE server world and registers it for replication.
+     * 将挂载了 NetIdentity / NodeSync 的节点加入 PIE 服务端世界并注册同步。
      */
     public spawnServerNode(node: Node, opts?: SpawnServerEntityOptions): number {
         if (!this.serverWorld || !this.serverRoot) {
@@ -155,7 +155,7 @@ export class SyncUI extends Component {
     }
 
     /**
-     * Advances the LoopbackHub virtual clock and runs one authoritative server tick + client tick.
+     * 推进 LoopbackHub 虚拟时钟，并执行一帧权威服务端 tick 与客户端 tick。
      */
     public stepPie(dtMs: number = this.tickIntervalMs): void {
         if (!this.hub || !this.serverDriver || !this.clientDriver) {

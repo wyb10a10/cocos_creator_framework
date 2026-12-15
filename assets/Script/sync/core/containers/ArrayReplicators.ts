@@ -43,8 +43,8 @@ interface SimpleArrayTickLog {
 }
 
 /**
- * Replicator for primitive arrays (number[], string[], boolean[], bigint[]).
- * Supports initial empty arrays [], read/write separation, multi-client diffing, and pruneHistory GC.
+ * 原始类型数组（number[]、string[]、boolean[]、bigint[]）同步器
+ * 支持初始空数组 []、读写分离、多客户端独立增量构建与 pruneHistory 历史回收。
  */
 export class SimpleArrayReplicator implements IReplicator {
     private target: SimpleType[];
@@ -235,8 +235,8 @@ interface LengthChangeLog {
 }
 
 /**
- * Replicator for index-addressed arrays of structs/objects (e.g. Point[], Vec3[]).
- * Fixes legacy shrink-then-grow zombie slot desync by splicing slots in lockstep with target.
+ * 按下标寻址的结构体/对象数组同步器（如 Point[]、Vec3[]）
+ * 通过与 target 同步裁切槽位，修复旧版数组先缩容再扩容导致的僵尸槽位不同步问题。
  */
 export class StructArrayReplicator<T extends object> implements IReplicator {
     private target: T[];
@@ -279,7 +279,7 @@ export class StructArrayReplicator<T extends object> implements IReplicator {
         const curLen = this.target.length;
 
         if (curLen < prevLen) {
-            // Fix legacy zombie slot bug: immediately splice trailing slots
+            // 修复旧版僵尸槽位缺陷：缩容时立即裁切尾部多余槽位
             this.slots.splice(curLen, prevLen - curLen);
             this.lengthHistory.push({ version: currentVersion, length: curLen });
             dirty = true;
@@ -487,21 +487,20 @@ export class StructArrayReplicator<T extends object> implements IReplicator {
 
 interface LinkStructuralTickLog {
     version: number;
-    deletes: number[]; // strictly descending indices
-    moves: Array<[number, number]>; // [fromIdx, toIdx]
-    inserts: number[]; // ascending indices
+    deletes: number[]; // 严格按降序排列的删除下标
+    moves: Array<[number, number]>; // 移动操作列表 [fromIdx, toIdx]
+    inserts: number[]; // 按升序排列的插入下标
 }
 
 /**
- * Identity-preserving object array replicator supporting mid-array insert, delete, reorder/move,
- * and incremental per-element diffing.
+ * 保持对象引用标识的数组同步器，支持中间插入、删除、重排/移动及逐元素增量差异同步。
  *
- * Fixes all legacy ArrayLinkReplicator bugs:
- * - New slots record bornVersion = currentVersion (never stale lastVersion)
- * - buildDiff never mutates outer fromVersion across element iterations
- * - BatchDelete indices are strictly sorted descending
- * - Duplicate object references throw an explicit Error instead of looping
- * - Supports ResetFull and hard-window pruneHistory(minAckVersion)
+ * 修复旧版 ArrayLinkReplicator 的已知缺陷：
+ * - 新建槽位准确记录 bornVersion = currentVersion（不再使用过期的 lastVersion）
+ * - buildDiff 遍历元素时绝不修改外层 fromVersion
+ * - BatchDelete 下标严格按降序排列
+ * - 检测到重复对象引用时显式抛出 Error，避免死循环
+ * - 支持 ResetFull 全量重置与按 minAckVersion 裁剪历史的 pruneHistory
  */
 export class LinkArrayReplicator<T extends object> implements IReplicator {
     private target: T[];
@@ -561,7 +560,7 @@ export class LinkArrayReplicator<T extends object> implements IReplicator {
             oldObjToIndex.set(oldSlots[i].rep.getTarget() as T, i);
         }
 
-        // 1. Collect deletions in strictly descending order
+        // 1. 按严格降序收集被删除元素的下标
         const deletes: number[] = [];
         for (let i = oldSlots.length - 1; i >= 0; i--) {
             const oldObj = oldSlots[i].rep.getTarget() as T;
@@ -575,7 +574,7 @@ export class LinkArrayReplicator<T extends object> implements IReplicator {
             working.splice(deletes[i], 1);
         }
 
-        // 2. Collect moves among surviving elements to match relative order in target
+        // 2. 收集存活元素之间的移动操作，使其相对顺序与 target 一致
         const survivingInTargetOrder: T[] = [];
         for (let i = 0; i < this.target.length; i++) {
             const obj = this.target[i];
@@ -604,7 +603,7 @@ export class LinkArrayReplicator<T extends object> implements IReplicator {
             }
         }
 
-        // 3. Collect insertions in ascending target index order with bornVersion = currentVersion
+        // 3. 按 target 下标升序收集新插入元素，并标记 bornVersion = currentVersion
         const inserts: number[] = [];
         for (let targetIdx = 0; targetIdx < this.target.length; targetIdx++) {
             const obj = this.target[targetIdx];
@@ -630,7 +629,7 @@ export class LinkArrayReplicator<T extends object> implements IReplicator {
             });
         }
 
-        // 4. Capture property diffs on surviving (pre-existing) elements
+        // 4. 采集原有存活元素内部的属性变更
         let hasElemDiff = false;
         for (let i = 0; i < this.slots.length; i++) {
             const slot = this.slots[i];
@@ -671,7 +670,7 @@ export class LinkArrayReplicator<T extends object> implements IReplicator {
 
         const ops: any[] = [];
 
-        // Replay structural ops in (fromVersion, toVersion], prefixed by StepVersion sentinel for idempotency
+        // 重放 (fromVersion, toVersion] 区间的结构变更，并以 StepVersion 哨兵保证幂等
         for (let i = 0; i < this.structuralHistory.length; i++) {
             const entry = this.structuralHistory[i];
             if (entry.version <= fromVersion) continue;
@@ -691,7 +690,7 @@ export class LinkArrayReplicator<T extends object> implements IReplicator {
             }
         }
 
-        // Element sync pass: NEVER mutate fromVersion across iterations
+        // 元素数据同步阶段：遍历过程中绝不修改 fromVersion
         const sets: Array<[number, any]> = [];
         const updates: Array<[number, any]> = [];
 

@@ -1,6 +1,6 @@
 /**
- * Zero-`cc` deterministic 2.5D (XZ-plane) arena collision, wall-slide,
- * swept Minkowski AABB wall-bounce reflection, and line-of-sight queries.
+ * 无 `cc` 依赖的确定性 2.5D（XZ 平面）竞技场碰撞模块，支持沿墙滑动、
+ * 闵可夫斯基膨胀 AABB 扫掠反弹反射及视线（LOS）检测。
  */
 
 export interface AabbObstacle {
@@ -184,11 +184,10 @@ export function isPointBlocked(
 }
 
 /**
- * Resolves 2.5D circle movement against axis-aligned obstacles and arena bounds
- * using anti-tunneling sub-stepping and iterative push-out so:
- * - Pushing diagonally against walls slides smoothly preserving tangential velocity.
- * - Pushing into concave inner corners of perpendicular walls converges without
- *   tunneling or 0/0 NaN division.
+ * 结算 2.5D 圆形移动与轴对齐障碍物及竞技场边界的碰撞，
+ * 采用防穿墙子步进与迭代推出算法，确保：
+ * - 斜向推墙时保持切向速度平滑滑动。
+ * - 推入垂直墙体构成的凹角时稳定收敛，不会穿墙或产生 0/0 NaN。
  */
 export function resolveCircleMove(
     startX: number,
@@ -261,14 +260,14 @@ export function resolveCircleMove(
                     lastNormalX = nx;
                     lastNormalZ = nz;
                 } else {
-                    // Circle center is inside or exactly on the AABB face: eject along shallowest axis
+                    // 圆心位于 AABB 内部或恰好落在表面上：沿穿透最浅的轴推出
                     const penLeft = x - obs.minX;
                     const penRight = obs.maxX - x;
                     const penBottom = z - obs.minZ;
                     const penTop = obs.maxZ - z;
 
                     let minPen = penLeft;
-                    let axis = 0; // 0: left(-X), 1: right(+X), 2: bottom(-Z), 3: top(+Z)
+                    let axis = 0; // 0: 左(-X), 1: 右(+X), 2: 下(-Z), 3: 上(+Z)
                     if (penRight < minPen) {
                         minPen = penRight;
                         axis = 1;
@@ -301,7 +300,7 @@ export function resolveCircleMove(
                 }
             }
 
-            // Arena boundary clamping
+            // 竞技场边界钳制
             if (x < minAllowedX) {
                 x = minAllowedX;
                 iterHit = true;
@@ -442,7 +441,7 @@ function sweepAgainstExpandedAabb(
             nz = nzEnter;
             snapZ = nzEnter < 0 ? minZ : maxZ;
         } else {
-            // Exact corner hit: diagonal outward normal keeps reflections symmetric
+            // 精确命中角点：采用对角外法线以保持反射对称
             const invSqrt2 = Math.SQRT1_2;
             nx = nxEnter * invSqrt2;
             nz = nzEnter * invSqrt2;
@@ -456,8 +455,8 @@ function sweepAgainstExpandedAabb(
         return { t: tEnter, nx, nz, snapX, snapZ };
     }
 
-    // Starting inside expanded Minkowski box: only collide if moving deeper toward the core obstacle!
-    // If shooting outward/away from an adjacent wall while muzzle is inside the inflated margin, allow clean exit.
+    // 起点位于膨胀闵可夫斯基包围盒内：仅在继续深入核心障碍物时才触发碰撞。
+    // 若贴墙射击时枪口位于膨胀边缘内且朝墙外飞离，则允许干净射出。
     if (tExit <= EPS) {
         return null;
     }
@@ -513,7 +512,7 @@ function findEarliestSweepHit(
         }
     };
 
-    // 1. Arena boundary walls
+    // 1. 竞技场边界墙体
     if (dx < -1e-12) {
         const t = ox <= minXLimit + EPS ? 0 : (minXLimit - ox) / dx;
         if (t >= 0 && t <= 1) {
@@ -538,7 +537,7 @@ function findEarliestSweepHit(
         }
     }
 
-    // 2. Expanded Minkowski AABB obstacles
+    // 2. 膨胀闵可夫斯基 AABB 障碍物
     for (let i = 0; i < obstacles.length; i++) {
         const obs = obstacles[i];
         const hit = sweepAgainstExpandedAabb(
@@ -568,9 +567,8 @@ function findEarliestSweepHit(
 }
 
 /**
- * Exact swept slab-method segment/circle trace against expanded Minkowski AABBs
- * and arena boundaries, supporting up to `maxSubReflections` (default 2) reflections
- * within a single fixed dt quantum for 100% deterministic corner bounces.
+ * 基于 Slab 法的精确线段/圆形扫掠检测，针对膨胀闵可夫斯基 AABB 与竞技场边界，
+ * 在单个固定 dt 步长内最多支持 `maxSubReflections`（默认 2）次连续反射，实现 100% 确定性墙角反弹。
  */
 export function traceSegmentWithBounce(
     startX: number,
@@ -643,7 +641,7 @@ export function traceSegmentWithBounce(
             break;
         }
 
-        // Reflect velocity: v' = v - 2*(v·n)*n
+        // 反射速度：v' = v - 2*(v·n)*n
         const dot = curVx * hit.nx + curVz * hit.nz;
         curVx = curVx - 2 * dot * hit.nx;
         curVz = curVz - 2 * dot * hit.nz;
@@ -652,7 +650,7 @@ export function traceSegmentWithBounce(
         remDt = remDt * (1 - hit.t);
 
         if (iter === maxRefs) {
-            // Reached per-quantum reflection cap: velocity is already reflected for next tick
+            // 达到单步长最大反射次数上限：速度已反射完成，留待下一 tick 继续前进
             break;
         }
     }
@@ -671,8 +669,8 @@ export function traceSegmentWithBounce(
 }
 
 /**
- * Checks whether the straight line segment from (x1, z1) to (x2, z2)
- * is unobstructed by any arena obstacle (optionally inflated by `padding`).
+ * 检测从 (x1, z1) 到 (x2, z2) 的直线段是否未被任何竞技场障碍物遮挡
+ * （可选通过 `padding` 向外膨胀障碍物边界）。
  */
 export function hasLineOfSight(
     x1: number,

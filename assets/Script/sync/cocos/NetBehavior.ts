@@ -1,6 +1,6 @@
 /**
- * Layer 3 (sync/cocos) base behavior component for replicated gameplay logic
- * and automatic @serverRpc / @clientRpc / @multicastRpc routing (Spec §7.3).
+ * Layer 3 (sync/cocos) 网络同步玩法行为基类，
+ * 提供角色状态查询与 @serverRpc / @clientRpc / @multicastRpc 自动路由能力（Spec §7.3）。
  */
 
 import { _decorator, Component } from 'cc';
@@ -14,7 +14,7 @@ import type { NetIdentity } from './NetIdentity';
 
 const { property } = _decorator;
 
-/** Shared symbol used to identify NetIdentity (and subclasses such as NodeSync) without circular runtime imports. */
+/** 用于识别 NetIdentity（及 NodeSync 等子类）的共享 Symbol，避免运行时循环依赖 */
 export const NET_IDENTITY_MARKER = Symbol.for('sync.cocos.NetIdentity');
 
 export function isNetIdentityComponent(comp: unknown): comp is NetIdentity {
@@ -23,8 +23,8 @@ export function isNetIdentityComponent(comp: unknown): comp is NetIdentity {
 
 export abstract class NetBehavior extends Component {
     /**
-     * Optional explicit deterministic slot index for disambiguating same-node components.
-     * Negative value (-1) means use automatic deterministic ordering.
+     * 可选的显式确定性槽位编号，用于消歧同一节点上的多个组件。
+     * 负值（-1）表示使用自动确定性排序。
      */
     @property
     public netSlot: number = -1;
@@ -32,7 +32,7 @@ export abstract class NetBehavior extends Component {
     private _netIdentity: NetIdentity | null = null;
     private _compIndex: number = -1;
 
-    /** @internal Bound by EntityReplicator / NetIdentity during the Bound phase. */
+    /** @internal 由 EntityReplicator / NetIdentity 在 Bound 阶段调用绑定 */
     public _bindNetIdentity(identity: NetIdentity | null, compIndex: number): void {
         this._netIdentity = identity;
         this._compIndex = compIndex;
@@ -74,19 +74,19 @@ export abstract class NetBehavior extends Component {
         return this._netIdentity?.world?.isDedicatedServer ?? false;
     }
 
-    /** Called after entity transitions to Active (Bound -> Active) and initial bindings are ready. */
+    /** 当实体从 Bound 进入 Active 且初始绑定就绪后回调 */
     public onNetStart(): void {}
 
-    /** Called whenever this entity's NetRole changes on the client (e.g. dynamic setOwner). */
+    /** 当实体在客户端上的 NetRole 发生变化时回调（例如动态 setOwner） */
     public onRoleChanged(_newRole: NetRole, _oldRole: NetRole): void {}
 }
 
 let rpcInterceptorInstalled = false;
 
 /**
- * Wires sync/core's RpcInterceptor hooks so invoking @serverRpc / @clientRpc / @multicastRpc
- * on a NetBehavior transparently routes through ClientNetDriver / ServerNetDriver.
- * Non-NetBehavior or unbound standalone instances fall through to direct local execution.
+ * 挂载 sync/core 的 RpcInterceptor 钩子，使 NetBehavior 上调用
+ * @serverRpc / @clientRpc / @multicastRpc 时透明路由至 ClientNetDriver / ServerNetDriver。
+ * 非 NetBehavior 或未绑定网络的独立实例则直接回退为本地方法调用。
  */
 export function installCocosRpcInterceptor(): void {
     if (rpcInterceptorInstalled) return;
@@ -108,12 +108,12 @@ export function installCocosRpcInterceptor(): void {
             return originalMethod.apply(instance, args);
         }
 
-        // Server / ListenServer with Authority executes directly
+        // 服务端 / ListenServer 权威端直接执行原方法
         if (identity.netRole === NetRole.Authority) {
             return originalMethod.apply(instance, args);
         }
 
-        // Client side: enforce policy before sending upstream
+        // 客户端侧：上行发送前先校验 RPC 权限策略
         if (rpcMeta.policy === RpcPolicy.OwnerOnly && identity.netRole !== NetRole.AutonomousProxy) {
             return undefined;
         }
@@ -148,12 +148,12 @@ export function installCocosRpcInterceptor(): void {
             return originalMethod.apply(instance, args);
         }
 
-        // Only authoritative server can dispatch @clientRpc
+        // 仅权威服务端允许下发 @clientRpc
         if (!world.isServer || identity.netRole !== NetRole.Authority) {
             return undefined;
         }
 
-        // ListenServer local host ownership (ownerConnId === 0): execute locally
+        // ListenServer 房主本地归属（ownerConnId === 0）：直接在本地执行
         if (world.mode === NetMode.ListenServer && identity.ownerConnId === 0) {
             return originalMethod.apply(instance, args);
         }
@@ -204,7 +204,7 @@ export function installCocosRpcInterceptor(): void {
             return originalMethod.apply(instance, args);
         }
 
-        // Only authoritative server can dispatch @multicastRpc
+        // 仅权威服务端允许下发 @multicastRpc
         if (!world.isServer || identity.netRole !== NetRole.Authority) {
             return undefined;
         }
@@ -230,10 +230,10 @@ export function installCocosRpcInterceptor(): void {
             }
         }
 
-        // Execute locally on server as well (DedicatedServer methods guard VFX via `if (this.isDedicatedServer) return`)
+        // 同时在服务端本地执行（DedicatedServer 下的表现逻辑可通过 `if (this.isDedicatedServer) return` 跳过）
         return originalMethod.apply(instance, args);
     };
 }
 
-// Automatically wire RPC routing when Layer 3 is loaded.
+// 加载 Layer 3 时自动挂载 RPC 路由拦截器
 installCocosRpcInterceptor();

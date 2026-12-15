@@ -1,9 +1,8 @@
 /**
- * Legacy-compatible NodeSync component extending Layer 3 NetIdentity.
+ * 兼容旧版的 NodeSync 组件，继承自 Layer 3 的 NetIdentity。
  *
- * Preserves the exact file path and @ccclass('NodeSync') class name so all existing
- * Cocos Creator prefabs (SyncCapsule.prefab, SyncSphere.prefab, SyncPlayerPrefab.prefab)
- * retain valid component UUID bindings without re-binding in the editor.
+ * 严格保留原有文件路径与 @ccclass('NodeSync') 类名，确保已有 Cocos Creator 预制体
+ * （SyncCapsule.prefab、SyncSphere.prefab、SyncPlayerPrefab.prefab）无需在编辑器重新绑定组件 UUID。
  */
 
 import { _decorator } from 'cc';
@@ -56,7 +55,7 @@ export class NodeSync extends NetIdentity {
     }
 
     /**
-     * Legacy fallback diff generator backed by v2 EntityReplicator.
+     * 兼容旧版的差异生成入口，底层委托给 v2 EntityReplicator。
      */
     public genDiff(fromVersion: number, toVersion: number): any {
         if (toVersion < fromVersion) {
@@ -84,8 +83,8 @@ export class NodeSync extends NetIdentity {
     }
 
     /**
-     * Supports both v2 `applyDiff(compDiffs, ctx)` (from ClientNetDriver) and
-     * legacy 1-argument `applyDiff(diff)` (from ClientReplicator / direct callers).
+     * 同时兼容 v2 的 `applyDiff(compDiffs, ctx)`（由 ClientNetDriver 调用）
+     * 与旧版单参数 `applyDiff(diff)`（由 ClientReplicator 或直接调用方使用）。
      */
     public override applyDiff(diff: Record<number, any>, ctx?: ApplyContext): void {
         if (!diff) return;
@@ -105,7 +104,7 @@ export class NodeSync extends NetIdentity {
     }
 
     /**
-     * Legacy version accessor backed by EntityReplicator.getLastChangeVersion().
+     * 兼容旧版的版本号查询接口，底层基于 EntityReplicator.getLastChangeVersion()。
      */
     public getVersion(): number {
         return Math.max(this.getLastChangeVersion(), this._legacyVersion);

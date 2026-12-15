@@ -1,7 +1,7 @@
 /**
- * Multi-instance isolated network world container (Spec §6.1).
- * Zero global mutable state; supports PIE multi-world spatial isolation via worldOriginOffset.
- * Zero engine ('cc') dependencies.
+ * 多实例隔离的网络世界容器（Spec §6.1）。
+ * 无全局可变状态；通过 worldOriginOffset 支持 PIE 多世界空间隔离。
+ * 不依赖引擎（cc）。
  */
 
 import { INetEntity, NetMode, NetRole } from './INetEntity';
@@ -30,10 +30,10 @@ export class NetWorld {
     public worldTick: number = 0;
     public serverTimeMs: number = 0;
 
-    /** Attached ServerNetDriver or ClientNetDriver instance (typed loosely to avoid circular imports). */
+    /** 绑定的 ServerNetDriver 或 ClientNetDriver 实例（使用宽松类型以避免循环引用） */
     public driver: any = null;
 
-    /** Lifecycle callbacks wired by ServerNetDriver / ClientNetDriver. */
+    /** 由 ServerNetDriver / ClientNetDriver 挂载的生命周期回调 */
     public onEntitySpawned?: (entity: INetEntity) => void;
     public onEntityDestroyed?: (entity: INetEntity) => void;
     public onEntityOwnerChanged?: (
@@ -130,12 +130,12 @@ export class NetWorld {
         this.onEntityOwnerChanged?.(entity, newOwnerConnId, oldOwnerConnId);
     }
 
-    /** @internal Used by ClientNetDriver when an entity enters Bound/Active state. */
+    /** @internal 供 ClientNetDriver 在实体进入 Bound/Active 状态时调用 */
     public registerClientEntity(entity: INetEntity): void {
         this.entities.set(entity.netId, entity);
     }
 
-    /** @internal Used by ClientNetDriver when an entity is deactivated or destroyed. */
+    /** @internal 供 ClientNetDriver 在实体停用或销毁时调用 */
     public unregisterClientEntity(netId: number): void {
         this.entities.delete(netId);
     }

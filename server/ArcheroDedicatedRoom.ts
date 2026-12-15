@@ -1,11 +1,11 @@
 /**
- * Single isolated authoritative Archero co-op room running on the headless Node.js Dedicated Server.
+ * 运行在无头 Node.js Dedicated Server 上的单个隔离权威弓箭传说合作房间。
  *
- * Each room owns:
- * - An isolated `NetWorld` (`worldIndex` -> automatic `worldOriginOffset = [worldIndex * 5000, 0, 0]`)
- * - Its own `ServerNetDriver` + `BinaryCodec` over a `RoomTransportAdapter`
- * - Shared `ArenaCollision`, `GridPathfinder`, `ProjectileSyncManager`, monster wave spawner,
- *   and dynamic per-player `ArcheroHero` lifecycle (`playerSlot 1..maxPlayers`, `setOwner`, clean despawn).
+ * 每个房间独立拥有：
+ * - 隔离的 `NetWorld`（按 `worldIndex` 自动分配 `worldOriginOffset = [worldIndex * 5000, 0, 0]`）
+ * - 基于 `RoomTransportAdapter` 的独立 `ServerNetDriver` + `BinaryCodec`
+ * - 共享的 `ArenaCollision`、`GridPathfinder`、`ProjectileSyncManager`、怪物波次生成器，
+ *   以及按玩家动态管理的 `ArcheroHero` 生命周期（`playerSlot 1..maxPlayers`、`setOwner`、断线清理）。
  */
 
 import { Node } from 'cc';
@@ -51,8 +51,8 @@ const MONSTER_SPAWN_POINTS: ReadonlyArray<{ x: number; z: number }> = [
 ];
 
 /**
- * Virtual room-scoped `ITransportServer` bridging a shared `WebSocketTransportServer`
- * to an individual `ArcheroDedicatedRoom`'s `ServerNetDriver`.
+ * 房间级虚拟 `ITransportServer`，将共享的 `WebSocketTransportServer`
+ * 桥接到单个 `ArcheroDedicatedRoom` 的 `ServerNetDriver`。
  */
 export class RoomTransportAdapter implements ITransportServer {
     public onConnect: (connId: number) => void = () => {};
@@ -75,7 +75,7 @@ export class RoomTransportAdapter implements ITransportServer {
     }
 
     public stop(): void {
-        // Managed by parent DedicatedServer
+        // 由上层 DedicatedServer 统一管理生命周期
     }
 
     public send(connId: number, data: string | Uint8Array, reliability: SendReliability): void {
@@ -178,7 +178,7 @@ export class ArcheroDedicatedRoom {
             onClientDisconnected: (connId) => this.handleClientDisconnected(connId),
         });
 
-        // Pre-spawn the single authoritative ProjectileSyncManager for this room
+        // 预先生成本房间唯一的权威 ProjectileSyncManager
         this.ensureProjectileManager();
     }
 
@@ -257,12 +257,12 @@ export class ArcheroDedicatedRoom {
     }
 
     /**
-     * Advances room simulation and runs `ServerNetDriver.tick` at fixed server step (default 30Hz).
+     * 推进房间逻辑模拟，并以固定服务端步长（默认 30Hz）执行 `ServerNetDriver.tick`。
      */
     public stepTick(dtSec: number): void {
         if (!Number.isFinite(dtSec) || dtSec <= 0) return;
 
-        // If no connections remain and no handshaked players exist, keep room paused at zero CPU cost
+        // 若房间内无连接且无已握手玩家，则保持挂起状态以实现零 CPU 占用
         if (this.connectedConns.size === 0 && this.playersByConn.size === 0) {
             this._paused = true;
             return;
@@ -273,19 +273,19 @@ export class ArcheroDedicatedRoom {
             this._paused = false;
             const monsters = this.getMonsters();
 
-            // 1. Run monster A* AI & melee knockbacks against all co-op heroes
+            // 1. 执行面向所有合作英雄的怪物 A* AI 与近战击退
             for (let i = 0; i < monsters.length; i++) {
                 monsters[i].stepMonsterAI(dtSec, heroes);
             }
 
-            // 2. Step authoritative CharacterMovementSync for all room entities
+            // 2. 推进房间内所有实体的权威 CharacterMovementSync
             for (const entity of this.world.getAllEntities()) {
                 const id = entity as NetIdentity;
                 const mv = id.node?.getComponent(CharacterMovementSync);
                 mv?.stepSimulation(dtSec);
             }
 
-            // 3. Gather living monsters & step Stop-and-Shoot combat for every co-op hero
+            // 3. 收集存活怪物并驱动每位合作英雄的停步射击战斗
             const monsterCandidates: AimTargetCandidate[] = [];
             for (let i = 0; i < monsters.length; i++) {
                 const m = monsters[i];
@@ -300,10 +300,10 @@ export class ArcheroDedicatedRoom {
                 heroes[i].stepServerCombat(dtSec, monsterCandidates, this.arena, this.projMgr);
             }
 
-            // 4. Step authoritative projectiles & resolve hits
+            // 4. 推进权威投射物并结算命中
             this.projMgr?.stepSimulation(dtSec);
 
-            // 5. Destroy dead monsters & respawn waves
+            // 5. 清理死亡怪物并按需刷新下一波
             const deadIds: number[] = [];
             let livingCount = 0;
             for (let i = 0; i < this.monsterNetIds.length; i++) {
@@ -334,7 +334,7 @@ export class ArcheroDedicatedRoom {
             }
         }
 
-        // 6. Run authoritative ServerNetDriver 5-step tick
+        // 6. 执行权威 ServerNetDriver 五步同步 tick
         this.driver.tick(dtSec * 1000);
     }
 
@@ -358,7 +358,7 @@ export class ArcheroDedicatedRoom {
         };
     }
 
-    // ── Dynamic Co-op Player Lifecycle ───────────────────────────────────────
+    // ── 动态合作玩家生命周期 ─────────────────────────────────────────────────
 
     private handleClientHandshaked(connId: number): void {
         if (this.playersByConn.has(connId)) return;
@@ -375,20 +375,20 @@ export class ArcheroDedicatedRoom {
 
         const hero = node.getComponent(ArcheroHero)!;
         hero.playerSlot = playerSlot;
-        // Enable wall-bounce x2 by default so players immediately experience Archero ricochets
+        // 默认开启 2 次墙体反弹，让玩家进入房间即可体验弹射效果
         hero.wallBounces = 2;
 
         const identity = node.getComponent(NetIdentity)!;
         const heroNetId = this.world.spawnServerEntity(identity, {
             prefabKey: PREFAB_HERO,
         });
-        // Explicitly assign connection ownership through NetWorld.setOwner
+        // 通过 NetWorld.setOwner 显式分配连接归属权
         this.world.setOwner(heroNetId, connId);
 
         this.playersByConn.set(connId, { connId, heroNetId, playerSlot });
         this._paused = false;
 
-        // Ensure an active monster wave exists when players are present
+        // 房间内有玩家时确保存在活跃怪物波次
         const livingMonsters = this.getMonsters().filter((m) => m.isAlive && m.hp > 0).length;
         if (livingMonsters === 0 && this.initialMonsterCount > 0) {
             this.waveSpawnCooldownSec = 0;

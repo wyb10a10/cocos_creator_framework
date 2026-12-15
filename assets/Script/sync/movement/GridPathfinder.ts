@@ -1,7 +1,7 @@
 /**
- * Zero-`cc` lightweight 2D Grid A* pathfinder built from ArenaCollision,
- * with obstacle inflation by agent radius, string-pulling waypoint smoothing
- * via `hasLineOfSight`, and sharp-turn detection for AI snapshot synchronization.
+ * 基于 ArenaCollision 构建的无 `cc` 依赖轻量级 2D 网格 A* 寻路器，
+ * 支持按代理半径膨胀障碍物、基于 `hasLineOfSight` 的拉绳路径平滑，
+ * 以及用于 AI 快照同步的急转弯检测。
  */
 
 import {
@@ -107,7 +107,7 @@ class MinHeap {
 
     private less(a: HeapNode, b: HeapNode): boolean {
         if (a.f !== b.f) return a.f < b.f;
-        if (a.g !== b.g) return a.g > b.g; // prefer deeper nodes on tie
+        if (a.g !== b.g) return a.g > b.g; // f 值相同时优先扩展更深节点
         return a.index < b.index;
     }
 }
@@ -231,8 +231,8 @@ export class GridPathfinder {
     }
 
     /**
-     * Finds a smoothed 2D path from `(startX, startZ)` to `(goalX, goalZ)`.
-     * Returns empty array if unreachable.
+     * 查找从 `(startX, startZ)` 到 `(goalX, goalZ)` 的平滑 2D 路径。
+     * 不可达时返回空数组。
      */
     public findPath(
         startX: number,
@@ -243,7 +243,7 @@ export class GridPathfinder {
         const startBlocked = isPointBlocked(startX, startZ, this.arena, this.agentRadius);
         const goalBlocked = isPointBlocked(goalX, goalZ, this.arena, this.agentRadius);
 
-        // Fast path: direct unobstructed line of sight when both endpoints are valid walkable coordinates
+        // 快速路径：起终点均合法可行走且视线无遮挡时直接直连
         if (
             !startBlocked &&
             !goalBlocked &&
@@ -303,7 +303,7 @@ export class GridPathfinder {
                 const nz = cz + d.dz;
                 if (!this.isCellWalkable(nx, nz)) continue;
 
-                // Disallow cutting across blocked obstacle corners on diagonal moves
+                // 对角线移动时禁止斜切穿过被阻挡的障碍物拐角
                 if (d.dx !== 0 && d.dz !== 0) {
                     if (!this.isCellWalkable(cx + d.dx, cz) || !this.isCellWalkable(cx, cz + d.dz)) {
                         continue;
@@ -330,7 +330,7 @@ export class GridPathfinder {
             return [];
         }
 
-        // Reconstruct raw grid waypoints
+        // 回溯重建原始网格航点
         const rawPoints: WorldPoint2D[] = [];
         let cursor = goalIdx;
         while (cursor !== -1) {
@@ -341,7 +341,7 @@ export class GridPathfinder {
         }
         rawPoints.reverse();
 
-        // Anchor exact start & goal only when they are not embedded inside obstacles / out of bounds
+        // 仅当精确起点/终点未陷入障碍物且未越界时，将其锚定到路径两端
         const fullPoints: WorldPoint2D[] = [];
         if (!startBlocked) {
             fullPoints.push({ x: startX, z: startZ });
@@ -355,7 +355,7 @@ export class GridPathfinder {
     }
 
     /**
-     * String-pulling waypoint smoothing via `hasLineOfSight`.
+     * 基于 `hasLineOfSight` 的拉绳（String-Pulling）路径平滑。
      */
     public smoothPath(points: ReadonlyArray<WorldPoint2D>): WorldPoint2D[] {
         if (points.length <= 2) {
@@ -390,9 +390,8 @@ export class GridPathfinder {
     }
 
     /**
-     * Computes the normalized steering direction along the smoothed A* path
-     * and flags sharp turns (e.g. > 35°) so server NavAgentSync can emit
-     * immediate snapshots to prevent client interpolation corner-cutting.
+     * 计算沿平滑 A* 路径前进的归一化转向方向，并标记急转弯（如 > 35°），
+     * 以便服务端 NavAgentSync 立即下发快照，防止客户端插值切角穿墙。
      */
     public computeSteering(
         fromX: number,
@@ -416,7 +415,7 @@ export class GridPathfinder {
             };
         }
 
-        // Select first waypoint meaningfully ahead of current position
+        // 选择当前位置前方第一个有实质距离的航点
         let nextWp = waypoints[waypoints.length - 1];
         for (let i = 1; i < waypoints.length; i++) {
             const dist = Math.hypot(waypoints[i].x - fromX, waypoints[i].z - fromZ);

@@ -1,6 +1,6 @@
 /**
- * Wire protocol packet definitions for the dual-stream architecture (Spec §6.6).
- * Zero engine ('cc') dependencies.
+ * 双通道传输架构的线协议数据包定义（见设计规范 §6.6）
+ * 零引擎（cc）依赖
  */
 
 export enum PacketType {
@@ -68,7 +68,7 @@ export interface ReliableRpcOp {
     args: any[];
 }
 
-/** [ReliableOrdered] Server -> Client control frame */
+/** [ReliableOrdered] 服务端 -> 客户端控制帧 */
 export interface ReliableControlPacket {
     type: PacketType.ReliableControl;
     serverTick: number;
@@ -96,7 +96,7 @@ export interface ChannelStateFrame {
     unreliableRpcs?: UnreliableRpcOp[];
 }
 
-/** [UnreliableSequenced] Server -> Client latest state frame */
+/** [UnreliableSequenced] 服务端 -> 客户端最新状态帧 */
 export interface UnreliableStatePacket {
     type: PacketType.UnreliableState;
     packetSeq: number;
@@ -115,7 +115,7 @@ export interface ClientRpcOp {
     args: any[];
 }
 
-/** Client -> Server upstream frame */
+/** 客户端 -> 服务端上行帧 */
 export interface ClientUpstreamPacket {
     type: PacketType.ClientUpstream;
     ackPacketSeq: number;

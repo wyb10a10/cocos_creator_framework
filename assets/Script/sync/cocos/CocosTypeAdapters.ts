@@ -1,9 +1,9 @@
 /**
- * Layer 3 (sync/cocos) multi-consumer read-only safe value-type replicators
- * for Cocos Creator Vec2, Vec3, Quat, and Color.
+ * Layer 3 (sync/cocos) 多消费者只读安全的值类型复制器，
+ * 适配 Cocos Creator 的 Vec2、Vec3、Quat 和 Color。
  *
- * Fixes legacy CocosReplicator.ts:29 where calling genDiff mutated internal
- * snapshot state and dropped updates for subsequent client connections.
+ * 修复了旧版 CocosReplicator.ts:29 中调用 genDiff 会原地修改内部快照状态，
+ * 从而导致后续客户端连接丢失更新的问题。
  */
 
 import { Color, Quat, Vec2, Vec3 } from 'cc';
@@ -69,7 +69,7 @@ export class CCVec2Replicator implements IReplicator {
     }
 
     public pruneHistory(_minAckVersion: number): void {
-        // Value replicators hold O(1) latest snapshot; nothing to prune.
+        // 值类型复制器仅保留 O(1) 最新快照，无需清理历史
     }
 
     public getLastChangeVersion(): number {
@@ -341,7 +341,7 @@ export class CCColorReplicator implements IReplicator {
 }
 
 /**
- * Idempotently registers Cocos Creator value-type adapters into a TypeRegistry.
+ * 幂等地将 Cocos Creator 值类型适配器注册到指定 TypeRegistry。
  */
 export function registerCocosTypes(registry: TypeRegistry = globalTypeRegistry): void {
     if (!registry.has(Vec2)) {
@@ -358,5 +358,5 @@ export function registerCocosTypes(registry: TypeRegistry = globalTypeRegistry):
     }
 }
 
-// Auto-register into globalTypeRegistry when Layer 3 is loaded.
+// 加载 Layer 3 时自动注册到 globalTypeRegistry
 registerCocosTypes(globalTypeRegistry);

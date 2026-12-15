@@ -1,17 +1,17 @@
 /**
- * Dual-mode Headless Cocos Engine Host for Linux Node.js Dedicated Servers (Spec §9.1).
+ * 面向 Linux Node.js 专用服务器的双模式无头 Cocos 引擎宿主（Spec §9.1）。
  *
- * Modes:
- * 1. **Build Bundle Mode (`buildDir` contains `cocos-js/cc.js` or bundle `config.json`)**:
- *    Installs `dom-shim`, hooks `HeadlessAssetLoader` onto `cc.assetManager` & XHR,
- *    binds Empty GFX device, enforces `SkeletalAnimation.useBakedAnimation = false`,
- *    and patches `Director.prototype.tick` / `director.root.frameMove` to bypass render
- *    submission while keeping `Scheduler`, `AnimationManager`, `Physics`, and Components ticking.
+ * 运行模式：
+ * 1. **构建包模式（Build Bundle Mode，`buildDir` 包含 `cocos-js/cc.js` 或包 `config.json`）**：
+ *    安装 `dom-shim`，将 `HeadlessAssetLoader` 挂载到 `cc.assetManager` 与 XHR，
+ *    绑定 Empty GFX 设备，强制 `SkeletalAnimation.useBakedAnimation = false`，
+ *    并修补 `Director.prototype.tick` / `director.root.frameMove` 以跳过渲染提交，
+ *    同时保持 `Scheduler`、`AnimationManager`、`Physics` 与各组件正常 tick。
  *
- * 2. **Source Direct Mode (default when running directly from source repo without GUI build)**:
- *    Uses the Node headless `cc` runtime (with hierarchical `getWorldMatrix` bone socket
- *    propagation & `SkeletalAnimation.useBakedAnimation = false`) and drives a high-precision
- *    `process.hrtime.bigint()` fixed-rate server tick loop (default 30Hz).
+ * 2. **源码直跑模式（Source Direct Mode，未执行 GUI 构建而直接从源码仓库启动时的默认模式）**：
+ *    使用 Node 无头 `cc` 运行时（支持层级 `getWorldMatrix` 骨骼挂点传播与
+ *    `SkeletalAnimation.useBakedAnimation = false`），并以高精度
+ *    `process.hrtime.bigint()` 驱动固定频率服务端 tick 循环（默认 30Hz）。
  */
 
 import fs from 'node:fs';
@@ -23,13 +23,13 @@ import { HeadlessAssetLoader, HeadlessAssetLoaderStats } from './fs-asset-loader
 export type HeadlessHostMode = 'build-bundle' | 'source-direct';
 
 export interface HeadlessEngineHostOptions {
-    /** Optional Cocos Creator Web build output directory (e.g. `build/web-desktop`). */
+    /** 可选的 Cocos Creator Web 构建输出目录（例如 `build/web-desktop`）。 */
     buildDir?: string;
-    /** Fixed authoritative simulation tick rate in Hz (default 30). */
+    /** 固定权威模拟 tick 频率，单位 Hz（默认 30）。 */
     tickHz?: number;
-    /** Bypass render submission (`director.root.frameMove`) while preserving gameplay ticks (default true). */
+    /** 跳过渲染提交（`director.root.frameMove`）同时保留逻辑 tick（默认 true）。 */
     bypassRenderSubmission?: boolean;
-    /** Force `SkeletalAnimation.useBakedAnimation = false` for CPU realtime bone sockets (default true). */
+    /** 强制 `SkeletalAnimation.useBakedAnimation = false` 以启用 CPU 实时骨骼挂点采样（默认 true）。 */
     enforceCpuSkeletalSampling?: boolean;
 }
 
@@ -105,34 +105,33 @@ export class HeadlessEngineHost {
     }
 
     /**
-     * Detects Build Bundle Mode vs Source Direct Mode, installs DOM shim & asset loader,
-     * initializes Empty GFX backend, enforces CPU realtime skeletal animation, and patches
-     * Director render submission bypass.
+     * 自动识别构建包模式与源码直跑模式，安装 DOM 垫片和资源加载器，
+     * 初始化 Empty GFX 后端，强制 CPU 实时骨骼动画，并跳过 Director 渲染提交。
      */
     public async bootstrap(): Promise<HeadlessHostDiagnostics> {
         if (this._bootstrapped) {
             return this.getDiagnostics();
         }
 
-        // 1. Install minimal Node.js DOM shim (idempotent)
+        // 1. 安装最小化 Node.js DOM 垫片（幂等）
         this.domShim = installHeadlessDomShim();
 
-        // 2. Detect Build Bundle Mode vs Source Direct Mode
+        // 2. 检测构建包模式与源码直跑模式
         const detection = this.detectBuildBundleDir(this.configuredBuildDir);
         this._mode = detection.mode;
         this._resolvedBuildDir = detection.resolvedDir;
 
-        // 3. Configure HeadlessAssetLoader & hook XHR local router
+        // 3. 配置 HeadlessAssetLoader 并挂接 XHR 本地路由
         this._assetLoader = new HeadlessAssetLoader(this._resolvedBuildDir ?? process.cwd());
         this.domShim.setLocalFileRouter(this._assetLoader.createXhrRouter());
 
-        // 4. Load Cocos runtime module (`cocos-js/cc.js` in build bundle if loadable, else Node cc runtime)
+        // 4. 加载 Cocos 运行时模块（若构建包中的 `cocos-js/cc.js` 可加载则优先使用，否则退回 Node cc 运行时）
         this._ccModule = await this.loadCocosRuntime(detection);
 
-        // 5. Attach HeadlessAssetLoader to `cc.assetManager`
+        // 5. 将 HeadlessAssetLoader 挂载到 `cc.assetManager`
         this._assetLoader.attachToCocosAssetManager(this._ccModule);
 
-        // 6. Initialize Empty GFX Device
+        // 6. 初始化 Empty GFX 设备
         const EmptyDeviceCtor = this._ccModule?.gfx?.EmptyDevice;
         if (typeof EmptyDeviceCtor === 'function') {
             this._gfxDevice = new EmptyDeviceCtor();
@@ -142,12 +141,12 @@ export class HeadlessEngineHost {
             this._gfxBackend = 'EMPTY_STUB';
         }
 
-        // 7. Enforce CPU realtime SkeletalAnimation (`useBakedAnimation = false`)
+        // 7. 强制 CPU 实时 SkeletalAnimation（`useBakedAnimation = false`）
         if (this.enforceCpuSkeletalSampling) {
             this.patchSkeletalAnimationCpuRealtime(this._ccModule);
         }
 
-        // 8. Bypass render submission (`director.root.frameMove`) while keeping gameplay ticking
+        // 8. 跳过渲染提交（`director.root.frameMove`），同时保持逻辑 tick 正常运行
         if (this.bypassRenderSubmission) {
             this.patchDirectorRenderBypass(this._ccModule);
         }
@@ -157,8 +156,8 @@ export class HeadlessEngineHost {
     }
 
     /**
-     * Enforces `useBakedAnimation = false` on all `SkeletalAnimation` components under `rootNode`
-     * (guaranteeing CPU realtime bone socket world matrix computation on headless servers).
+     * 对 `rootNode` 子树内所有 `SkeletalAnimation` 组件强制设置 `useBakedAnimation = false`
+     * （确保无头服务端在 CPU 上实时计算骨骼挂点世界矩阵）。
      */
     public enforceCpuSkeletalOnSubtree(rootNode: any): number {
         if (!rootNode) return 0;
@@ -189,8 +188,7 @@ export class HeadlessEngineHost {
     }
 
     /**
-     * Executes a single deterministic headless engine tick (ticks Cocos Director with bypassed
-     * render submission + invokes user game loop callback).
+     * 执行单次确定性无头引擎 tick（驱动跳过渲染提交的 Cocos Director，并回调用户游戏循环）。
      */
     public stepOnce(dtSec: number = this.stepSec): void {
         if (!this._bootstrapped) {
@@ -205,7 +203,7 @@ export class HeadlessEngineHost {
     }
 
     /**
-     * Starts a high-precision `hrtime.bigint()` fixed-rate server loop at `this.tickHz`.
+     * 以 `this.tickHz` 频率启动高精度 `hrtime.bigint()` 固定步长服务端主循环。
      */
     public startLoop(onTick: (dtSec: number) => void): void {
         if (!this._bootstrapped) {
@@ -218,7 +216,7 @@ export class HeadlessEngineHost {
         this.lastHrNs = process.hrtime.bigint();
         this.accumSec = 0;
 
-        // Poll at 2x tick frequency (clamped 4..16ms) with hrtime accumulator for low jitter
+        // 以 2 倍 tick 频率轮询（钳制在 4..16ms），配合 hrtime 累加器降低定时抖动
         const pollMs = Math.max(4, Math.min(16, Math.floor((this.stepSec * 1000) / 2)));
         this.loopTimer = setInterval(() => {
             if (!this._running) return;
@@ -276,7 +274,7 @@ export class HeadlessEngineHost {
         };
     }
 
-    // ── Internal bootstrap helpers ───────────────────────────────────────────
+    // ── 内部启动辅助方法 ─────────────────────────────────────────────────────
 
     private detectBuildBundleDir(buildDir?: string): {
         mode: HeadlessHostMode;
@@ -327,14 +325,14 @@ export class HeadlessEngineHost {
 
         if (detection.mode === 'build-bundle' && detection.ccJsPath) {
             try {
-                // Load compiled Cocos bundle runtime if compatible with Node CommonJS
+                // 若构建包中的 Cocos 运行时兼容 Node CommonJS，则直接加载
                 // eslint-disable-next-line @typescript-eslint/no-var-requires
                 const loadedMod = require(detection.ccJsPath);
                 if (loadedMod && (loadedMod.Node || loadedMod.director || loadedMod.cc)) {
                     return loadedMod.cc ?? loadedMod;
                 }
             } catch {
-                // Fall back seamlessly to Node cc runtime while preserving build-bundle asset pipeline
+                // 无缝回退到 Node cc 运行时，同时保留构建包资源加载管线
             }
         }
 

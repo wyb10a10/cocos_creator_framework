@@ -1,6 +1,6 @@
 /**
- * Packet-level sent ledger and 32-bit wrap-safe receive sequence window (Spec §6.2).
- * Zero engine ('cc') dependencies.
+ * 发包级已发送账本与防 32 位移位回绕的收包序号窗口（Spec §6.2）。
+ * 不依赖引擎（cc）。
  */
 
 export interface DirtyEntityRecord {
@@ -20,8 +20,8 @@ export interface SentPacketRecord {
 export const DEFAULT_LEDGER_CAPACITY = 64;
 
 /**
- * Per-connection 64-slot ring buffer of sent UnreliableStatePacket records.
- * Only entities that actually emitted non-null state diffs in a packet are recorded.
+ * 按连接维护的 64 槽位环形缓冲区，用于记录已发送的 UnreliableStatePacket。
+ * 仅记录在该数据包中实际产出了非空状态差异的实体。
  */
 export class OutgoingPacketLedger {
     public readonly capacity: number;
@@ -52,8 +52,8 @@ export class OutgoingPacketLedger {
     }
 
     /**
-     * Processes a client's (ackPacketSeq, ackBitfield) confirmation and returns
-     * all DirtyEntityRecord items belonging to newly confirmed packets.
+     * 处理客户端发来的 (ackPacketSeq, ackBitfield) 确认信息，
+     * 返回所有属于本次新确认数据包的 DirtyEntityRecord 列表。
      */
     public processAck(ackPacketSeq: number, ackBitfield: number): DirtyEntityRecord[] {
         if (ackPacketSeq <= 0) {
@@ -66,7 +66,7 @@ export class OutgoingPacketLedger {
 
         const newlyConfirmed: DirtyEntityRecord[] = [];
 
-        // Check older packets in bitfield from oldest (bit 31) to newest (bit 0)
+        // 按从旧到新顺序（bit 31 -> bit 0）检查位图中的历史数据包
         for (let bit = 31; bit >= 0; bit--) {
             if (((mask >>> bit) & 1) !== 0) {
                 const seq = ackPacketSeq - 1 - bit;
@@ -76,7 +76,7 @@ export class OutgoingPacketLedger {
             }
         }
 
-        // Check ackPacketSeq itself
+        // 检查 ackPacketSeq 本身
         this.confirmSeq(ackPacketSeq, newlyConfirmed);
 
         return newlyConfirmed;
@@ -123,11 +123,9 @@ export interface SequenceObserveResult {
 }
 
 /**
- * Client-side receive sequence tracker maintaining highest received packetSeq
- * and a 32-bit bitfield covering [highest - 32, highest - 1].
+ * 客户端收包序号跟踪器，维护已收到的最大 packetSeq 以及覆盖 [highest - 32, highest - 1] 的 32 位位图。
  *
- * Explicitly guards delta >= 33 and delta === 32 to avoid JavaScript's
- * modulo-32 shift wraparound trap (where `1 << 32 === 1`).
+ * 显式拦截 delta >= 33 与 delta === 32 的边界情况，以规避 JavaScript 移位按 32 取模回绕的陷阱（如 `1 << 32 === 1`）。
  */
 export class IncomingSequenceWindow {
     private highestSeq: number = 0;
@@ -177,7 +175,7 @@ export class IncomingSequenceWindow {
             };
         }
 
-        // Out-of-order older packet: packetSeq < highestSeq
+        // 乱序到达的旧包：packetSeq < highestSeq
         const diff = this.highestSeq - packetSeq;
         if (diff > 32) {
             return {

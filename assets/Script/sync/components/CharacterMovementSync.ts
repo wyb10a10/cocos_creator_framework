@@ -1,15 +1,14 @@
 /**
- * Layer 4 (sync/components) UE-CMC-inspired character movement replication component.
+ * Layer 4（sync/components）类 UE-CMC 角色移动同步组件。
  *
- * Automatically routes simulation across all three NetRoles:
- * - AutonomousProxy (isLocalPlayer): fixed 30Hz client prediction, 0ms local latency,
- *   3-cmd redundant unreliable uplink RPCs, server reconciliation with controlEpoch
- *   reset, and exponential visualRoot smoothing (`Math.exp(-15 * dtSec)`).
- * - Authority (hasAuthority): deduplicated token-bucket AuthorityInputQueue for player
- *   entities or autonomous fixed-step drive for AI/NavAgentSync, plus forced knockback,
- *   stun, and teleport APIs incrementing `controlEpoch`.
- * - SimulatedProxy (isSimulated): 100ms SnapshotInterpolator with shortest-arc yaw,
- *   wall-safe extrapolation, and automatic `cc.Animation` state machine driving.
+ * 自动按三种 NetRole 路由模拟逻辑：
+ * - AutonomousProxy（isLocalPlayer）：固定 30Hz 客户端预测、0ms 本地响应延迟、
+ *   3 条冗余不可靠上行 RPC、带 controlEpoch 重置的权威校正（Reconciliation），
+ *   以及基于 `Math.exp(-15 * dtSec)` 的 visualRoot 指数平滑。
+ * - Authority（hasAuthority）：玩家实体走去重令牌桶 AuthorityInputQueue，
+ *   AI/NavAgentSync 走服务端自主固定步长驱动；提供递增 `controlEpoch` 的强制击退、眩晕与传送接口。
+ * - SimulatedProxy（isSimulated）：100ms SnapshotInterpolator 插值，支持最短弧 Yaw、
+ *   防穿墙外推，以及自动驱动 `cc.Animation` 状态机。
  */
 
 import { _decorator, Animation, Node } from 'cc';
@@ -60,7 +59,7 @@ export interface Vec3Like {
 @ccclass('CharacterMovementSync')
 @netClass('CharacterMovementSync')
 export class CharacterMovementSync extends NetBehavior {
-    // ── Tuning properties ────────────────────────────────────────────────────
+    // ── 调优参数 ─────────────────────────────────────────────────────────────
 
     @property
     public moveSpeed: number = 6.0;
@@ -98,7 +97,7 @@ export class CharacterMovementSync extends NetBehavior {
     @property(Node)
     public visualRoot: Node | null = null;
 
-    // ── Replicated authoritative movement snapshot ───────────────────────────
+    // ── 同步的权威移动快照 ───────────────────────────────────────────────────
 
     @replicated({ onRep: 'onAuthStateRep' })
     public authControlEpoch: number = 1;
@@ -136,7 +135,7 @@ export class CharacterMovementSync extends NetBehavior {
     @replicated({ onRep: 'onAuthStateRep' })
     public authIsAiming: boolean = false;
 
-    // ── Local & diagnostic state ─────────────────────────────────────────────
+    // ── 本地与诊断状态 ───────────────────────────────────────────────────────
 
     public currentAnimState: MoveAnimState = 'idle';
     public reconcileCount: number = 0;
@@ -152,7 +151,7 @@ export class CharacterMovementSync extends NetBehavior {
     private _hasInitialSync: boolean = false;
     private _lastRepSig: string = '';
 
-    // AutonomousProxy input & accumulator
+    // AutonomousProxy 本地输入与时间累加器
     private _predAccumSec: number = 0;
     private _nextInputSeq: number = 0;
     private _localMoveDirX: number = 0;
@@ -168,7 +167,7 @@ export class CharacterMovementSync extends NetBehavior {
     private _lastActiveSeq: number = 0;
     private _serverIdleTimeoutSec: number = 0;
 
-    // Authority AI / server-autonomous drive
+    // Authority 端 AI / 服务端自主驱动状态
     private _aiAccumSec: number = 0;
     private _aiDriveDirX: number = 0;
     private _aiDriveDirZ: number = 0;
@@ -176,7 +175,7 @@ export class CharacterMovementSync extends NetBehavior {
     private _aiDriveFlags: number = MoveInputFlags.None;
     private _forceSyncNextTick: boolean = false;
 
-    // Cached local/simulated state for fast readouts
+    // 缓存的本地/模拟状态，供外部快速读取
     private _logicalX: number = 0;
     private _logicalY: number = 0;
     private _logicalZ: number = 0;
@@ -191,7 +190,7 @@ export class CharacterMovementSync extends NetBehavior {
     private _animComp: Animation | null = null;
     private _lastAppliedAnimState: MoveAnimState | null = null;
 
-    // ── Lifecycle & configuration ────────────────────────────────────────────
+    // ── 生命周期与配置 ───────────────────────────────────────────────────────
 
     public setArena(arena: ArenaMapLike): void {
         this.arena = arena;
@@ -283,7 +282,7 @@ export class CharacterMovementSync extends NetBehavior {
         }
     }
 
-    // ── Local player input API (AutonomousProxy) ─────────────────────────────
+    // ── 本地玩家输入接口（AutonomousProxy） ──────────────────────────────────
 
     public setLocalInput(
         moveDirX: number,
@@ -316,7 +315,7 @@ export class CharacterMovementSync extends NetBehavior {
         this._pendingDash = true;
     }
 
-    // ── Authority control API (AI / Knockback / Stun / Teleport) ─────────────
+    // ── Authority 端控制接口（AI / 击退 / 眩晕 / 传送） ──────────────────────
 
     public setAutonomousDrive(
         dirX: number,
@@ -338,8 +337,8 @@ export class CharacterMovementSync extends NetBehavior {
     }
 
     /**
-     * [Authority] Synchronizes authoritative aim yaw & aiming state while Idle
-     * (used by server-side auto-aim such as Archero Stop-and-Shoot).
+     * [Authority] 在 Idle 状态下同步权威瞄准 Yaw 与瞄准标记
+     * （供服务端自动瞄准使用，例如弓箭传说停步射击）。
      */
     public syncAuthorityAim(aimYaw: number, isAiming: boolean): void {
         if (!this.hasAuthority) return;
@@ -392,7 +391,7 @@ export class CharacterMovementSync extends NetBehavior {
         return next;
     }
 
-    // ── Readouts for gameplay & rendering ────────────────────────────────────
+    // ── 供玩法与渲染读取的状态接口 ───────────────────────────────────────────
 
     public getLogicalPosition(): Vec3Like {
         return { x: this._logicalX, y: this._logicalY, z: this._logicalZ };
@@ -407,8 +406,8 @@ export class CharacterMovementSync extends NetBehavior {
     }
 
     /**
-     * Computes a collision-safe sub-tick visual position for server-pane 60/120Hz rendering
-     * without mutating authoritative logical coordinates.
+     * 计算服务端面板 60/120Hz 渲染用的防碰撞子帧视觉位置，
+     * 不会修改权威逻辑坐标。
      */
     public getServerSubTickVisualPosition(remSec: number): Vec3Like {
         const clampedRem = Math.max(0, Math.min(0.06, remSec));
@@ -452,7 +451,7 @@ export class CharacterMovementSync extends NetBehavior {
         return this._isAiming;
     }
 
-    // ── Main 3-role simulation driver ────────────────────────────────────────
+    // ── 三角色统一模拟驱动 ───────────────────────────────────────────────────
 
     public stepSimulation(dtSec: number): void {
         if (!Number.isFinite(dtSec) || dtSec <= 0) return;
@@ -486,12 +485,12 @@ export class CharacterMovementSync extends NetBehavior {
             if (!didStep && !force && state.moveMode !== MoveMode.Idle) {
                 this._serverIdleTimeoutSec += dtSec;
                 if (this._serverIdleTimeoutSec <= 0.16) {
-                    // Moving client's next input packet hasn't arrived on this server tick due to jitter:
-                    // wait briefly instead of emitting a fake stationary snapshot!
+                    // 移动中客户端的下一条输入包因抖动尚未到达本服务端 tick：
+                    // 短暂等待，避免下发虚假的静止快照
                     return;
                 }
-                // Client stopped sending move packets (e.g. all stop packets dropped in loss burst):
-                // transition authoritative character cleanly to Idle so remote observers never get stuck running!
+                // 客户端已停止发送移动包（例如丢包突发导致停步包全部丢失）：
+                // 干净地将权威角色切回 Idle，防止远端观测者一直停留在奔跑状态
                 this._serverIdleTimeoutSec = 0;
                 state = this.authQueue.stepServerAutonomous(
                     0,
@@ -506,11 +505,11 @@ export class CharacterMovementSync extends NetBehavior {
             } else if (!didStep || state.moveMode === MoveMode.Idle) {
                 state.serverTimeMs = worldTime;
             } else if (Math.abs(worldTime - state.serverTimeMs) > 180) {
-                // Prevent long-term clock drift while preserving exact dt proportionality per step
+                // 防止长时间时钟漂移，同时保留每步精确的 dt 比例关系
                 state.serverTimeMs = worldTime;
             }
         } else {
-            // AI / server-controlled entity: divide dtSec evenly so velocity is 100% uniform every tick
+            // AI / 服务端控制实体：将 dtSec 均匀拆分子步，保证每 tick 速度完全平稳
             const subSteps = Math.max(1, Math.min(6, Math.ceil(dtSec / FIXED_MOVE_DT)));
             const subDt = dtSec / subSteps;
             for (let s = 0; s < subSteps; s++) {
@@ -599,7 +598,7 @@ export class CharacterMovementSync extends NetBehavior {
             }
         }
 
-        // Exponentially decay visual smoothing offset: Math.exp(-15 * dtSec)
+        // 按 Math.exp(-15 * dtSec) 指数衰减视觉平滑偏移
         const decay = Math.exp(-this.visualSmoothRate * dtSec);
         this.visualErrorOffsetX *= decay;
         this.visualErrorOffsetZ *= decay;
@@ -608,8 +607,8 @@ export class CharacterMovementSync extends NetBehavior {
 
         const cur = this.prediction.state;
 
-        // Sub-tick render smoothing across arbitrary 60/120/240Hz refresh rates:
-        // Keeps discrete 30Hz prediction 100% deterministic while eliminating 0-delta freeze frames!
+        // 适配 60/120/240Hz 等任意刷新率的子帧渲染平滑：
+        // 保持离散 30Hz 预测 100% 确定性，同时消除零位移停顿帧
         const remSec = Math.max(0, Math.min(FIXED_MOVE_DT, this._predAccumSec));
         if (cur.moveMode === MoveMode.Stunned || remSec <= 1e-6) {
             this._subTickOffsetX = 0;
@@ -684,7 +683,7 @@ export class CharacterMovementSync extends NetBehavior {
         this.updateAnimationState(sample.animState);
     }
 
-    // ── Unreliable redundant uplink RPC (AutonomousProxy -> Authority) ───────
+    // ── 不可靠冗余上行 RPC（AutonomousProxy -> Authority） ───────────────────
 
     @serverRpc({ reliable: false, policy: RpcPolicy.OwnerOnly })
     public submitMoveInputsRpc(cmds: MoveInputCmd[]): void {
@@ -694,12 +693,12 @@ export class CharacterMovementSync extends NetBehavior {
         this.authQueue.enqueue(clamped);
     }
 
-    // ── Batched OnRep handler (Client side) ──────────────────────────────────
+    // ── 批量 OnRep 回调处理（客户端） ────────────────────────────────────────
 
     public onAuthStateRep(_newVal: any, _oldVal: any, meta: OnRepMeta): void {
         if (this.hasAuthority) return;
 
-        // Deduplicate multiple field OnRep callbacks from the same replication frame
+        // 对同一复制帧内触发的多字段 OnRep 回调去重
         const sig = `${this.authControlEpoch}|${this.authAckSeq}|${this.authServerTimeMs}|${this.authPosX}|${this.authPosY}|${this.authPosZ}|${this.authVelX}|${this.authVelZ}|${this.authYaw}|${this.authMoveMode}|${this.authForcedTimerMs}|${this.authIsAiming ? 1 : 0}`;
         if (sig === this._lastRepSig && !meta.isInitial && !meta.isResetFull) {
             return;
@@ -766,7 +765,7 @@ export class CharacterMovementSync extends NetBehavior {
             return;
         }
 
-        // SimulatedProxy: feed SnapshotInterpolator
+        // SimulatedProxy：推入快照插值器 SnapshotInterpolator
         this.interpolator.push(snap);
         if (!this._hasInitialSync || meta.isInitial || meta.isResetFull) {
             this._hasInitialSync = true;
@@ -778,7 +777,7 @@ export class CharacterMovementSync extends NetBehavior {
         }
     }
 
-    // ── Internal helpers ─────────────────────────────────────────────────────
+    // ── 内部辅助方法 ─────────────────────────────────────────────────────────
 
     private resolveVisualAndAnimRefs(): void {
         if (!this.visualRoot && this.node) {

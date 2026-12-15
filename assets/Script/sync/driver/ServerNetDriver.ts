@@ -1,12 +1,12 @@
 /**
- * Authoritative ServerNetDriver implementing:
- * - Handshake schemaHash verification
- * - 5-step tick pipeline (Upstream ACK/RPC -> Version -> Capture -> Dual-stream Dispatch -> Hard-window GC)
- * - Per-packet SentPacketRecord ACK with packet-loss self-healing
- * - Dynamic setOwner OwnerOnly / SkipOwner catch-up snapshots
- * - Per-connection token-bucket rate limiting, recursive RPC argument sanitization & exception isolation
+ * 权威服务端网络驱动（ServerNetDriver），实现以下核心能力：
+ * - 握手阶段 schemaHash 一致性校验
+ * - 五步 Tick 管线（上行 ACK/RPC -> 版本推进 -> 单次变更采集 -> 双流分发 -> 硬窗口 GC）
+ * - 基于发包级 SentPacketRecord 的 ACK 确认与丢包自愈
+ * - 动态 setOwner 时的 OwnerOnly / SkipOwner 条件快照补发
+ * - 单连接令牌桶限流、RPC 参数递归清洗与异常隔离
  *
- * Zero engine ('cc') dependencies.
+ * 不依赖引擎（cc）。
  */
 
 import { NetClassRegistry } from '../core/ClassRepLayout';
@@ -110,8 +110,8 @@ interface ServerConnection {
 }
 
 /**
- * Recursively validates untrusted client RPC arguments to prevent NaN/Infinity
- * corruption, memory bombs, prototype pollution, or non-data types.
+ * 递归校验不可信的客户端 RPC 参数，防止 NaN/Infinity 数值污染、
+ * 内存炸弹、原型链污染及非数据类型注入。
  */
 export function sanitizeRpcArgs(args: unknown): args is any[] {
     if (!Array.isArray(args) || args.length > MAX_RPC_ARRAY_LENGTH) {
@@ -292,15 +292,15 @@ export class ServerNetDriver {
     }
 
     /**
-     * Authoritative 5-step server tick pipeline (Spec §6.2):
-     * 1. Process inbound ACKs (SentPacketRecord) & validated @serverRpc calls
-     * 2. Increment world.worldTick & advance world.serverTimeMs
-     * 3. Single-pass entity.captureChanges(currentVer)
-     * 4. Per-connection ReliableControlPacket & UnreliableStatePacket dispatch
-     * 5. Hard-window GC every gcIntervalTicks
+     * 权威服务端五步 Tick 管线（Spec §6.2）：
+     * 1. 处理客户端上行 ACK（SentPacketRecord）与经校验的 @serverRpc 调用
+     * 2. 递增 world.worldTick 并推进 world.serverTimeMs
+     * 3. 单遍遍历所有实体执行 entity.captureChanges(currentVer)
+     * 4. 按连接分发 ReliableControlPacket 与 UnreliableStatePacket
+     * 5. 每隔 gcIntervalTicks 执行一次硬窗口 GC
      */
     public tick(dtMs: number): void {
-        // Refill per-connection token buckets & kick idle unhandshaked sockets
+        // 为各连接补充令牌桶，并踢出长期未完成握手的空闲连接
         const elapsedMs = Math.max(0, dtMs);
         const dtSec = elapsedMs / 1000;
         for (const conn of Array.from(this.connections.values())) {
@@ -319,7 +319,7 @@ export class ServerNetDriver {
             );
         }
 
-        // Step 1: Process inbound upstream packets (ACKs + @serverRpc)
+        // 步骤 1：处理客户端上行包（ACK + @serverRpc）
         for (const conn of Array.from(this.connections.values())) {
             if (conn.disconnected || !conn.handshaked) continue;
             if (conn.pendingUpstreams.length === 0) continue;
@@ -330,33 +330,33 @@ export class ServerNetDriver {
             }
         }
 
-        // Step 2: Advance authoritative tick & clock
+        // 步骤 2：推进权威逻辑帧号与服务端时钟
         this.world.worldTick += 1;
         this.world.serverTimeMs += dtMs;
         const currentVer = this.world.worldTick;
         const serverTimeMs = this.world.serverTimeMs;
 
-        // Step 3: Single-pass captureChanges across all entities
+        // 步骤 3：单遍遍历全部实体采集属性变更
         for (const entity of this.world.getAllEntities()) {
             entity.captureChanges(currentVer);
         }
 
-        // Snapshot outbound RPC queue for this tick
+        // 取出本 Tick 待下发的 RPC 队列快照
         const tickRpcs = this.queuedRpcs.splice(0, this.queuedRpcs.length);
 
-        // Step 4: Per-connection dual-stream packet dispatch
+        // 步骤 4：按连接执行双流数据包分发
         for (const conn of Array.from(this.connections.values())) {
             if (conn.disconnected || !conn.handshaked) continue;
             this.dispatchConnectionTick(conn, currentVer, serverTimeMs, tickRpcs);
         }
 
-        // Step 5: Hard-window GC every gcIntervalTicks
+        // 步骤 5：每隔 gcIntervalTicks 执行一次硬窗口 GC
         if (currentVer % this.gcIntervalTicks === 0) {
             this.runHardWindowGc(currentVer);
         }
     }
 
-    /** @internal Test helper allowing direct injection of decoded ClientUpstreamPacket (e.g. NaN/Infinity). */
+    /** @internal 测试辅助方法：直接注入已解码的 ClientUpstreamPacket（例如包含 NaN/Infinity 的测试包） */
     public processClientUpstreamForTest(connId: number, pkt: ClientUpstreamPacket): void {
         const conn = this.connections.get(connId);
         if (!conn || conn.disconnected || !conn.handshaked) return;
@@ -393,7 +393,7 @@ export class ServerNetDriver {
                 } else {
                     ch.pendingOwnerChange = { oldOwnerConnId, newOwnerConnId };
                 }
-                // Invalidate in-flight state diff from previous conditionEpoch
+                // 作废上一个 conditionEpoch 发出的在途状态差异
                 ch.inFlightPacketSeq = 0;
                 ch.inFlightVersion = ch.ackVersion;
             }
@@ -512,7 +512,7 @@ export class ServerNetDriver {
     }
 
     private processClientUpstream(conn: ServerConnection, pkt: ClientUpstreamPacket): void {
-        // 1. Advance per-channel ackVersion ONLY via confirmed SentPacketRecord entries
+        // 1. 仅根据已确认的 SentPacketRecord 条目推进各通道的 ackVersion
         if (pkt.ackPacketSeq > 0) {
             if (pkt.ackPacketSeq > conn.highestAckPacketSeq) {
                 conn.highestAckPacketSeq = pkt.ackPacketSeq;
@@ -534,7 +534,7 @@ export class ServerNetDriver {
                 }
             }
 
-            // Detect NACKed / skipped in-flight packets (packetSeq < highestAckPacketSeq and not ACKed)
+            // 检测未确认或被跳过的在途包（packetSeq < highestAckPacketSeq 且未被 ACK）
             for (const ch of conn.channels.values()) {
                 if (
                     ch.inFlightPacketSeq > 0 &&
@@ -547,7 +547,7 @@ export class ServerNetDriver {
             }
         }
 
-        // 2. Process inbound @serverRpc calls with rate limiting, sanitization, ownership & exception isolation
+        // 2. 处理上行 @serverRpc 调用（含限流、参数清洗、归属权校验与异常隔离）
         if (!pkt.rpcs || pkt.rpcs.length === 0) {
             return;
         }
@@ -573,7 +573,7 @@ export class ServerNetDriver {
 
             const entity = this.world.getEntity(rpcOp.netId);
             if (!entity) {
-                // Unknown entity: silently ignore to prevent log flooding
+                // 未知实体：静默忽略，防止日志刷屏
                 continue;
             }
 
@@ -586,7 +586,7 @@ export class ServerNetDriver {
                     continue;
                 }
             } else {
-                // Default to OwnerOnly when entity does not provide explicit RpcMeta
+                // 实体未提供显式 RpcMeta 时，默认按 OwnerOnly 策略校验
                 if (entity.ownerConnId !== conn.connId) {
                     continue;
                 }
@@ -621,7 +621,7 @@ export class ServerNetDriver {
 
         const newlySpawnedOrReset = new Set<number>();
 
-        // A. AOI exits -> DeactivateOp
+        // A. 离开 AOI -> DeactivateOp
         for (const [netId, ch] of Array.from(conn.channels.entries())) {
             const entity = this.world.getEntity(netId);
             if (!entity || !relevant.has(entity)) {
@@ -631,7 +631,7 @@ export class ServerNetDriver {
             }
         }
 
-        // B. AOI enters -> SpawnOp (order parents before children)
+        // B. 进入 AOI -> SpawnOp（保证父实体排在子实体之前）
         const toSpawn: INetEntity[] = [];
         for (const entity of relevant) {
             if (!conn.channels.has(entity.netId)) {
@@ -694,7 +694,7 @@ export class ServerNetDriver {
             spawns.push(spawnOp);
         }
 
-        // C. Existing channels: OwnerChangeOp & FullResetOp
+        // C. 已有通道：处理 OwnerChangeOp 与 FullResetOp
         for (const [netId, ch] of conn.channels.entries()) {
             if (newlySpawnedOrReset.has(netId)) continue;
             const entity = this.world.getEntity(netId);
@@ -757,7 +757,7 @@ export class ServerNetDriver {
             }
         }
 
-        // D. Distribute tick RPCs into reliable vs unreliable buckets
+        // D. 将本 Tick 的 RPC 按可靠/不可靠分桶分发
         const unreliableRpcsByNetId = new Map<number, UnreliableRpcOp[]>();
         for (let i = 0; i < tickRpcs.length; i++) {
             const rpc = tickRpcs[i];
@@ -789,7 +789,7 @@ export class ServerNetDriver {
             }
         }
 
-        // E. Emit ReliableControlPacket if any control ops exist
+        // E. 存在任意控制操作时，下发 ReliableControlPacket
         if (
             spawns.length > 0 ||
             ownerChanges.length > 0 ||
@@ -817,7 +817,7 @@ export class ServerNetDriver {
             );
         }
 
-        // F. Gather UnreliableStatePacket diffs & unreliable RPCs
+        // F. 汇总 UnreliableStatePacket 状态差异与不可靠 RPC
         const channelFrames: ChannelStateFrame[] = [];
         const dirtyEntities: DirtyEntityRecord[] = [];
         const dirtyChannels: ServerActorChannel[] = [];
@@ -830,7 +830,7 @@ export class ServerNetDriver {
             let diffs: Record<number, any> | null = null;
 
             if (!newlySpawnedOrReset.has(netId)) {
-                // Re-arm timed-out in-flight packets even if no newer packet arrives to trigger NACK
+                // 对超时的在途包重新激活重发（即使后续没有新包到达以触发 NACK）
                 if (
                     ch.inFlightPacketSeq > 0 &&
                     currentVer - ch.inFlightSentTick >= this.inFlightResendTicks
@@ -839,7 +839,7 @@ export class ServerNetDriver {
                     ch.inFlightPacketSeq = 0;
                 }
 
-                // Build diff only if entity has changes beyond what is already in-flight
+                // 仅当实体存在新于当前在途版本的变更时，才构建状态差异
                 if (entity.getLastChangeVersion() > ch.inFlightVersion) {
                     const filterCtx: DiffFilterContext = {
                         isInitial: false,

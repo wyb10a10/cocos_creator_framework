@@ -1,12 +1,12 @@
 /**
- * ClientNetDriver implementing:
- * - Handshake protocol with schemaHash verification
- * - 32-bit wrap-safe IncomingSequenceWindow ACK feedback via ClientUpstreamPacket
- * - spawnEpoch generation lock against stale/duplicate async spawns
- * - Two-phase Bound -> Active activation barrier for parent-child attachment & circular NetEntityRef resolution
- * - Strict ApplyDiff -> OnRep -> RPC execution ordering
+ * 客户端网络驱动（ClientNetDriver），实现以下核心能力：
+ * - 带 schemaHash 校验的握手协议
+ * - 基于防 32 位回绕 IncomingSequenceWindow 的 ClientUpstreamPacket ACK 反馈
+ * - 抵御过期/重复异步生成的 spawnEpoch 代数锁
+ * - 支撑父子挂载与循环 NetEntityRef 解析的两阶段 Bound -> Active 激活屏障
+ * - 严格的 ApplyDiff -> OnRep -> RPC 执行时序保证
  *
- * Zero engine ('cc') dependencies.
+ * 不依赖引擎（cc）。
  */
 
 import { NetClassRegistry } from '../core/ClassRepLayout';
@@ -174,7 +174,7 @@ export class ClientNetDriver {
         const hasNewAck =
             ackSeq !== this.lastSentAckSeq || ackBitfield !== this.lastSentAckBitfield;
 
-        // Flush reliable RPCs via ReliableOrdered
+        // 通过 ReliableOrdered 刷出可靠 RPC
         if (this.outboundReliableRpcs.length > 0) {
             const rpcs = this.outboundReliableRpcs.splice(0, this.outboundReliableRpcs.length);
             const pkt: ClientUpstreamPacket = {
@@ -189,7 +189,7 @@ export class ClientNetDriver {
             this.lastSentAckBitfield = ackBitfield;
         }
 
-        // Flush unreliable RPCs or ACK heartbeat via UnreliableSequenced
+        // 通过 UnreliableSequenced 刷出不可靠 RPC 或 ACK 心跳
         if (this.outboundUnreliableRpcs.length > 0 || hasNewAck) {
             const rpcs =
                 this.outboundUnreliableRpcs.length > 0
@@ -282,7 +282,7 @@ export class ClientNetDriver {
     private handleReliableControl(pkt: ReliableControlPacket): void {
         this.updateServerClock(pkt.serverTick, pkt.serverTimeMs);
 
-        // 1. Spawns (grouped under a single spawnBatchId for circular NetEntityRef & parent barriers)
+        // 1. 实体生成（归入同一 spawnBatchId，用于循环 NetEntityRef 与父子屏障协调）
         if (pkt.spawns && pkt.spawns.length > 0) {
             const batchId = this.nextBatchId++;
             const batchSet = new Set<number>();
@@ -296,35 +296,35 @@ export class ClientNetDriver {
             }
         }
 
-        // 2. Owner changes
+        // 2. 归属权变更
         if (pkt.ownerChanges) {
             for (let i = 0; i < pkt.ownerChanges.length; i++) {
                 this.handleOwnerChangeOp(pkt.ownerChanges[i], pkt.serverTick);
             }
         }
 
-        // 3. Full resets
+        // 3. 全量重置
         if (pkt.fullResets) {
             for (let i = 0; i < pkt.fullResets.length; i++) {
                 this.handleFullResetOp(pkt.fullResets[i], pkt.serverTick);
             }
         }
 
-        // 4. Reliable RPCs
+        // 4. 可靠 RPC
         if (pkt.reliableRpcs) {
             for (let i = 0; i < pkt.reliableRpcs.length; i++) {
                 this.handleReliableRpcOp(pkt.reliableRpcs[i], pkt.serverTick);
             }
         }
 
-        // 5. Deactivates (AOI exit)
+        // 5. 离开 AOI 停用
         if (pkt.deactivates) {
             for (let i = 0; i < pkt.deactivates.length; i++) {
                 this.handleDeactivateOrDestroy(pkt.deactivates[i], false);
             }
         }
 
-        // 6. Destroys (permanent entity removal)
+        // 6. 永久销毁
         if (pkt.destroys) {
             for (let i = 0; i < pkt.destroys.length; i++) {
                 this.handleDeactivateOrDestroy(pkt.destroys[i], true);
@@ -335,10 +335,9 @@ export class ClientNetDriver {
     }
 
     private handleUnreliableState(pkt: UnreliableStatePacket): void {
-        // Pre-validate channel readiness BEFORE observing packetSeq into ACK window!
-        // If any frame belongs to a channel whose reliable SpawnOp or OwnerChangeOp has not
-        // arrived yet, refuse to observe/ACK this packet so ServerNetDriver will re-include
-        // those mutations in subsequent cumulative state packets once control stream catches up.
+        // 在将 packetSeq 记入 ACK 窗口前，先预校验各通道是否就绪！
+        // 若包中任意帧所属通道的可靠 SpawnOp 或 OwnerChangeOp 尚未到达，
+        // 则拒绝观察/确认该包，使 ServerNetDriver 在控制流追上后于后续累积状态包中重发这些变更。
         if (pkt.channels && pkt.channels.length > 0) {
             for (let i = 0; i < pkt.channels.length; i++) {
                 const frame = pkt.channels[i];
@@ -381,7 +380,7 @@ export class ClientNetDriver {
             this.world.worldTick = serverTick;
         }
         if (serverTick > 0 && serverTick < this._highestClockServerTick) {
-            // Ignore delayed old control packets so they never rewind the PLL clock
+            // 忽略迟到的旧控制包，防止锁相环（PLL）时钟发生倒退
             return;
         }
         if (serverTick > this._highestClockServerTick) {
@@ -400,7 +399,7 @@ export class ClientNetDriver {
             this.world.serverTimeMs = serverTimeMs;
             this._smoothedDriftMs = 0;
         } else {
-            // Smooth PLL clock filter: absorb packet arrival jitter without instant time jumps
+            // 平滑 PLL 时钟滤波：吸收收包到达抖动，避免时钟瞬时跳变
             this._smoothedDriftMs = this._smoothedDriftMs * 0.8 + drift * 0.2;
         }
     }
@@ -418,11 +417,11 @@ export class ClientNetDriver {
                     ch.state === ClientChannelState.Bound ||
                     ch.state === ClientChannelState.Active)
             ) {
-                // Prevent concurrent duplicate spawn for the exact same epoch
+                // 防止同一 spawnEpoch 触发重复的并发生成
                 this.removeFromBatch(batchId, op.netId);
                 return;
             }
-            // Newer epoch replacing an older existing channel state
+            // 新的 spawnEpoch 替换通道上的旧实体状态
             if (ch.entity) {
                 const oldEntity = ch.entity;
                 ch.entity = null;
@@ -458,7 +457,7 @@ export class ClientNetDriver {
         ch.spawnBatchId = batchId;
         ch.parentAttached = false;
 
-        // Track parent wait relationship if parent is currently Spawning
+        // 若父通道当前处于 Spawning 状态，则登记父子等待关系
         if (op.parentNetId !== 0) {
             const parentCh = this.channels.get(op.parentNetId);
             if (parentCh && parentCh.state === ClientChannelState.Spawning) {
@@ -466,7 +465,7 @@ export class ClientNetDriver {
             }
         }
 
-        // Static scene entities already exist in PackageMap: bind immediately without async spawner
+        // 静态场景实体已预先注册在 PackageMap 中：跳过异步生成器直接绑定
         if (op.netId <= STATIC_NET_ID_MAX) {
             const existingStatic = this.world.packageMap.getEntity(op.netId);
             if (existingStatic) {
@@ -500,7 +499,7 @@ export class ClientNetDriver {
                     current.state !== ClientChannelState.Spawning ||
                     current.spawnEpoch !== capturedEpoch
                 ) {
-                    // Stale / deactivated / destroyed generation: immediately discard!
+                    // 过期 / 已停用 / 已销毁的代数：立即丢弃！
                     this.spawner.destroyEntity(entity);
                     return;
                 }
@@ -518,8 +517,8 @@ export class ClientNetDriver {
                     current.state = ClientChannelState.Destroyed;
                     current.clearPending();
                     this.removeFromBatch(current.spawnBatchId, current.netId);
-                    // Keep Destroyed tombstone for this spawnEpoch so merged UnreliableStatePackets
-                    // skip this failed channel without starving healthy entities!
+                    // 保留当前 spawnEpoch 的 Destroyed 墓碑，使合并的 UnreliableStatePacket
+                    // 跳过该失败通道而不饿死其他健康实体
                     this.tryFlushBarriers();
                 }
             }
@@ -540,12 +539,12 @@ export class ClientNetDriver {
         ch.entity = entity;
         ch.state = ClientChannelState.Bound;
 
-        // Register in PackageMap immediately at Bound stage so mutual/circular refs resolve synchronously
+        // 在 Bound 阶段立即注册到 PackageMap，使相互引用或循环引用能够同步解析
         this.world.packageMap.bindEntity(ch.netId, entity);
         this.world.registerClientEntity(entity);
         entity.onNetBound?.(this.world, role);
 
-        // Verify prefab component layoutHash matches server when both sides report it
+        // 当双端均提供 layoutHash 时，校验预制体组件子树布局哈希是否一致
         if (ch.expectedLayoutHash !== undefined && entity.getLayoutHash) {
             const actualHash = entity.getLayoutHash();
             if (actualHash !== ch.expectedLayoutHash) {
@@ -559,7 +558,7 @@ export class ClientNetDriver {
                 ch.state = ClientChannelState.Destroyed;
                 ch.clearPending();
                 this.removeFromBatch(ch.spawnBatchId, ch.netId);
-                // Keep Destroyed tombstone for this spawnEpoch so merged state packets aren't starved
+                // 保留当前 spawnEpoch 的 Destroyed 墓碑，避免合并状态包因该通道被饿死
                 if (ch.netId > STATIC_NET_ID_MAX) {
                     this.spawner.destroyEntity(entity);
                 }
@@ -593,7 +592,7 @@ export class ClientNetDriver {
 
             progressed = true;
 
-            // Sort parents before children so attachment & activation happen top-down
+            // 按父先子后排序，确保挂载与激活自顶向下执行
             const readySet = new Set<number>(ready.map((c) => c.netId));
             const depthOf = (ch: ClientActorChannel): number => {
                 let d = 0;
@@ -609,7 +608,7 @@ export class ClientNetDriver {
             };
             ready.sort((a, b) => depthOf(a) - depthOf(b) || a.netId - b.netId);
 
-            // Phase 1: Attach parents and activate entities
+            // 阶段 1：挂载父子关系并激活实体
             for (let i = 0; i < ready.length; i++) {
                 const ch = ready[i];
                 const entity = ch.entity;
@@ -629,7 +628,7 @@ export class ClientNetDriver {
                 entity.onNetStart?.();
             }
 
-            // Phase 2: Apply initial snapshots across all newly activated entities before firing any OnRep
+            // 阶段 2：在触发任何 OnRep 之前，先为所有新激活实体应用初始快照
             const allInitialNotifies: Array<() => void> = [];
             for (let i = 0; i < ready.length; i++) {
                 const ch = ready[i];
@@ -642,12 +641,12 @@ export class ClientNetDriver {
                 }
             }
 
-            // Phase 3: Flush batched initial OnRep notifications
+            // 阶段 3：批量刷出初始 OnRep 回调通知
             for (let i = 0; i < allInitialNotifies.length; i++) {
                 allInitialNotifies[i]();
             }
 
-            // Phase 4: Replay buffered pendingOps in strict (serverTick, phase, arrival) order
+            // 阶段 4：按严格的 (serverTick, phase, arrival) 顺序重放缓冲的 pendingOps
             for (let i = 0; i < ready.length; i++) {
                 const ch = ready[i];
                 if (ch.state !== ClientChannelState.Active || !ch.entity) continue;
@@ -658,7 +657,7 @@ export class ClientNetDriver {
                 }
             }
 
-            // Phase 5: Clean up completed spawn batches
+            // 阶段 5：清理已完成的生成批次
             this.cleanupCompletedBatches();
         }
     }
@@ -672,7 +671,7 @@ export class ClientNetDriver {
         }
         visiting.add(ch.netId);
 
-        // 1. Same spawnBatch barrier: wait while any peer in the same spawn batch is still Spawning
+        // 1. 同批次 spawnBatch 屏障：同一批次内只要还有其他通道处于 Spawning，则继续等待
         if (ch.spawnBatchId !== 0) {
             const batch = this.spawnBatches.get(ch.spawnBatchId);
             if (batch) {
@@ -686,7 +685,7 @@ export class ClientNetDriver {
             }
         }
 
-        // 2. Parent barrier: wait if parent is still Spawning or Bound-but-not-ready
+        // 2. 父节点屏障：若父通道仍处于 Spawning 或尚未就绪的 Bound 状态，则继续等待
         if (ch.parentNetId !== 0) {
             const parentCh = this.channels.get(ch.parentNetId);
             if (parentCh) {
@@ -804,7 +803,7 @@ export class ClientNetDriver {
             this.channels.get(ch.parentNetId)?.waitingChildren.delete(ch.netId);
         }
 
-        // Safely detach any child entities currently attached to this parent
+        // 安全解除当前挂载在该父节点下的所有子实体
         ch.waitingChildren.clear();
         for (const other of this.channels.values()) {
             if (other.parentNetId === ch.netId && other.parentAttached && other.entity) {
@@ -942,8 +941,8 @@ export class ClientNetDriver {
         if (!entity) return;
         if (resetEpoch <= ch.lastResetEpoch) return;
 
-        // Guard against cross-stream inversion: if unreliable state frames from a newer
-        // serverTick have already been applied, do NOT overwrite with an older FullReset snapshot!
+        // 防止跨流逆序覆盖：若已应用过更新 serverTick 的不可靠状态帧，
+        // 则绝不能用更旧的 FullReset 快照倒灌覆盖！
         if (serverTick > 0 && serverTick < ch.lastAppliedTick) {
             return;
         }
@@ -1004,8 +1003,8 @@ export class ClientNetDriver {
                     assign(resolved);
                     return;
                 }
-                // Target entity is outside AOI / not yet bound:
-                // If not initial, clear any stale reference immediately; then register epoch-guarded late binding.
+                // 目标实体当前在 AOI 外或尚未绑定：
+                // 非初始同步时立即清空过期引用，再注册带代数守卫的延迟绑定回调
                 if (!isInitial) {
                     assign(null);
                 }

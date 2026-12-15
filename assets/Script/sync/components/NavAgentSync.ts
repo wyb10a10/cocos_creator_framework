@@ -1,9 +1,9 @@
 /**
- * Layer 4 (sync/components) server-authoritative A* navigation component.
+ * Layer 4（sync/components）服务端权威 A* 导航组件。
  *
- * Uses zero-`cc` `GridPathfinder` to navigate monsters around `ArenaCollision` walls
- * and drives the sibling `CharacterMovementSync` component, forcing an immediate
- * state sync on sharp waypoint turns to prevent remote interpolation corner-cutting.
+ * 使用无 `cc` 依赖的 `GridPathfinder` 引导怪物绕开 `ArenaCollision` 墙体，
+ * 并驱动同节点的 `CharacterMovementSync` 组件；在航点急转弯时强制触发一次即时状态同步，
+ * 避免远端插值切角穿墙。
  */
 
 import { _decorator } from 'cc';
@@ -139,7 +139,7 @@ export class NavAgentSync extends NetBehavior {
             );
             this.currentWaypoints = steering.waypoints;
         } else {
-            // Continue steering along cached waypoints until next repath
+            // 在下次重寻路前，沿已缓存的航点继续转向
             let nextWp = this.currentWaypoints[this.currentWaypoints.length - 1];
             for (let i = 1; i < this.currentWaypoints.length; i++) {
                 const wp = this.currentWaypoints[i];

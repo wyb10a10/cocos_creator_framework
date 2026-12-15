@@ -21,7 +21,7 @@ function isValidPacketType(t: unknown): t is PacketType {
 }
 
 /**
- * Human-readable JSON wire codec with lossless bigint tagging and maxPacketBytes guard.
+ * 文本可读的 JSON 线协议编解码器，支持无损 bigint 标记与 maxPacketBytes 大小限制。
  */
 export class JsonCodec implements ICodec {
     public readonly isBinary = false;

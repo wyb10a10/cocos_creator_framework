@@ -1,6 +1,6 @@
 /**
- * Layer 1 (sync/core) core contracts and shared enums/types.
- * Zero engine ('cc') dependencies.
+ * Layer 1 (sync/core) 核心契约与公共枚举/类型定义
+ * 零引擎（cc）依赖
  */
 
 export type Constructor<T = any> = new (...args: any[]) => T;
@@ -54,20 +54,20 @@ export interface OnRepMeta {
 }
 
 export interface DiffFilterContext {
-    /** Equivalent to fromVersion === 0 (first replication to this connection). */
+    /** 等价于 fromVersion === 0（向该连接进行首次同步） */
     isInitial: boolean;
-    /** Whether the target connection owns this entity. */
+    /** 目标连接是否为该实体的拥有者 */
     isOwner: boolean;
-    /** Converts an entity/component reference to its NetGUID integer (0 for null/unknown). */
+    /** 将实体/组件引用转换为对应的 NetGUID 整数（null 或未知对象返回 0） */
     resolveEntityToNetId?: (target: any) => number;
 }
 
 export interface ApplyContext {
     isInitial: boolean;
     isResetFull?: boolean;
-    /** Deferred OnRep callbacks flushed after all sibling properties in the frame have been written. */
+    /** 延迟执行的 OnRep 回调队列，在同帧所有兄弟属性写入完成后统一触发 */
     pendingNotifies: Array<() => void>;
-    /** Resolves a NetGUID integer to an entity reference (sync if bound, or async callback when bound). */
+    /** 将 NetGUID 整数解析为实体引用（已绑定时同步赋值，未绑定时在绑定后异步回调） */
     bindNetIdToProperty?: (netId: number, assign: (resolvedObj: any) => void) => void;
 }
 
@@ -88,25 +88,25 @@ export interface RpcOption {
 }
 
 export interface IReplicator {
-    /** [Server, once per tick] Captures changes from target memory and stamps them with currentVersion. */
+    /** [服务端，每帧调用一次] 采集目标对象的内存变更，并标记为 currentVersion */
     captureChanges(currentVersion: number): boolean;
 
-    /** [Server, per-connection, pure read-only] Builds full snapshot filtered by RepCond; returns null if empty. */
+    /** [服务端，按连接调用，纯只读] 按 RepCond 过滤并构建全量快照，若无可见属性则返回 null */
     buildFullSnapshot(ctx: DiffFilterContext): any | null;
 
     /**
-     * [Server, per-connection, pure read-only] Builds incremental diff for (fromVersion, toVersion].
-     * Strictly read-only: MUST NOT mutate internal state. Returns null if no visible changes.
+     * [服务端，按连接调用，纯只读] 构建 (fromVersion, toVersion] 区间的增量差异。
+     * 严格只读：严禁修改内部状态；若无可见变更则返回 null。
      */
     buildDiff(fromVersion: number, toVersion: number, ctx: DiffFilterContext): any | null;
 
-    /** [Client] Applies snapshot or diff and enqueues OnRep notifications into ctx.pendingNotifies. */
+    /** [客户端] 应用快照或增量差异，并将 OnRep 通知回调加入 ctx.pendingNotifies */
     applyDiff(diff: any, ctx: ApplyContext): void;
 
-    /** [Server, periodic GC] Prunes change logs with version <= minAckVersion. */
+    /** [服务端，定期 GC] 清理版本号 <= minAckVersion 的历史变更日志 */
     pruneHistory(minAckVersion: number): void;
 
-    /** Returns the highest version at which an actual change was captured. */
+    /** 返回最近一次实际捕获到变更的版本号 */
     getLastChangeVersion(): number;
 
     getTarget(): any;
@@ -146,7 +146,7 @@ export function quantizeNumber(value: number, precision?: number): number {
     return Object.is(q, -0) ? 0 : q;
 }
 
-/** Deterministic 32-bit unsigned FNV-1a hash. */
+/** 确定性 32 位无符号 FNV-1a 哈希 */
 export function fnv1a32(input: string, seed = 0x811c9dc5): number {
     let hash = seed >>> 0;
     for (let i = 0; i < input.length; i++) {

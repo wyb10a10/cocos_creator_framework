@@ -1,6 +1,6 @@
 /**
- * Legacy compatibility facade bridging ReplicatorFactory.createReplicator
- * onto the v2 sync/core + sync/cocos replicators.
+ * 存量兼容门面，将旧版 ReplicatorFactory.createReplicator
+ * 桥接到 v2 的 sync/core 与 sync/cocos 同步器实现。
  */
 
 import { Color, Node, Quat, Vec2, Vec3 } from 'cc';
@@ -68,7 +68,7 @@ class LegacyReplicatorAdapter implements LegacyIReplicator {
         };
         this.inner.applyDiff(diff, ctx);
 
-        // Legacy SyncExample compatibility: invoke Setter methods even on sub-replicator value props (e.g. Vec3 -> setPosition)
+        // 兼容旧版 SyncExample：对使用子同步器的值属性（如 Vec3 -> setPosition）也触发 Setter 方法
         if (this.layout && typeof diff === 'object') {
             const target = this.inner.getTarget();
             const keys = Object.keys(diff);
@@ -240,7 +240,7 @@ export function createReplicator(target: any, mark?: ReplicateMark): LegacyIRepl
     }
 
     if (target instanceof Node) {
-        // Legacy SyncExample attaches explicit ReplicateMark({ SyncProperty: [...] }) to a Node
+        // 兼容旧版 SyncExample：若 Node 显式挂载了 ReplicateMark({ SyncProperty: [...] })，按对象扫描方式同步
         if (mark && (mark.getMarks().size > 0 || mark.getObjMark()?.SyncProperty)) {
             const layout = buildLayoutFromLegacyMark(target, mark);
             return new LegacyReplicatorAdapter(

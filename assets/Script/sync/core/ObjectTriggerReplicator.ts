@@ -13,9 +13,9 @@ interface TriggerPropSlot extends PropSlot {
 }
 
 /**
- * Setter-triggered object replicator aligned with read/write separation.
- * Installs property accessors on target so untouched scalar fields need not be scanned each tick,
- * while safely handling primitives (no `'genDiff' in primitive` TypeError) and nested sub-replicators.
+ * 遵循读写分离原则的 Setter 触发式对象同步器
+ * 通过在目标对象上安装属性访问器，避免每帧扫描未发生变动的标量字段，
+ * 同时安全处理原始类型（规避 `'genDiff' in primitive` 类型异常）与嵌套子同步器。
  */
 export class ObjectTriggerReplicator extends ObjectScannerReplicator {
     private isApplying!: boolean;
@@ -65,7 +65,7 @@ export class ObjectTriggerReplicator extends ObjectScannerReplicator {
         const propName = slot.meta.name;
         const existingDesc = Object.getOwnPropertyDescriptor(this.target, propName);
         if (existingDesc && existingDesc.configurable === false) {
-            // Cannot redefine non-configurable property; fall back to polling in captureChanges
+            // 不可配置属性无法重定义，回退到在 captureChanges 中轮询检测
             slot.dirtyPending = true;
             return;
         }
@@ -106,7 +106,7 @@ export class ObjectTriggerReplicator extends ObjectScannerReplicator {
                     dirty = true;
                 }
             } else if (slot.subReplicator !== null) {
-                // In-place mutation inside container or nested object
+                // 检测容器或嵌套对象内部的原地修改
                 if (slot.subReplicator.captureChanges(currentVersion)) {
                     slot.lastChangeVersion = currentVersion;
                     dirty = true;
@@ -133,7 +133,7 @@ export class ObjectTriggerReplicator extends ObjectScannerReplicator {
             return false;
         }
 
-        // Safely guard primitives before any object/subReplicator inspection
+        // 在进行任何对象或子同步器检查前，先安全拦截原始类型与空值
         if (rawVal === null || rawVal === undefined || isSimpleType(rawVal)) {
             const qVal = typeof rawVal === 'number' ? quantizeNumber(rawVal, meta.precision) : rawVal;
             if (slot.subReplicator !== null || !Object.is(slot.snapshotValue, qVal)) {
@@ -146,7 +146,7 @@ export class ObjectTriggerReplicator extends ObjectScannerReplicator {
             return false;
         }
 
-        // Non-primitive object value
+        // 非原始类型的对象值
         if (slot.subReplicator !== null && rawVal === slot.subReplicator.getTarget()) {
             if (slot.subReplicator.captureChanges(currentVersion)) {
                 slot.lastChangeVersion = currentVersion;

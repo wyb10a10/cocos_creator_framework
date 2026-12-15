@@ -1,13 +1,13 @@
 /**
- * Production WebSocket transport (Server & Client) with application-layer
- * backpressure coalescing for UnreliableSequenced frames (Spec §6.5).
+ * 生产环境 WebSocket 传输层（服务端与客户端），支持 UnreliableSequenced 帧的应用层
+ * 背压合并（Spec §6.5）。
  *
- * Dual-environment support:
- * - Browser / Cocos Web runtime: `WebSocketTransportClient` uses native `window.WebSocket`
- *   with `binaryType = 'arraybuffer'` without bundling Node's `'ws'` package.
- * - Node.js runtime: `WebSocketTransportServer` and `WebSocketTransportClient` lazily load `'ws'`.
+ * 双运行环境兼容：
+ * - 浏览器 / Cocos Web 运行时：`WebSocketTransportClient` 使用原生 `window.WebSocket`
+ *   （设置 `binaryType = 'arraybuffer'`），不打包 Node 的 `'ws'` 依赖。
+ * - Node.js 运行时：`WebSocketTransportServer` 与 `WebSocketTransportClient` 延迟加载 `'ws'`。
  *
- * Zero engine ('cc') dependencies.
+ * 不依赖引擎（cc）。
  */
 
 import type { IncomingMessage, Server as HttpServer } from 'http';
@@ -26,7 +26,7 @@ export interface WebSocketTransportOptions {
 export interface WebSocketServerStartOptions {
     host?: string;
     port?: number;
-    /** Attach the WebSocket upgrade handler to an existing Node HTTP server (e.g. sharing port 8788 with /health). */
+    /** 将 WebSocket 升级处理器挂载到已有 Node HTTP 服务器上（例如与 /health 共用 8788 端口） */
     server?: HttpServer;
     path?: string;
 }
@@ -60,8 +60,8 @@ interface BrowserWebSocketConstructor {
 
 function getBrowserWebSocketCtor(): BrowserWebSocketConstructor | null {
     const g = globalThis as any;
-    // Only pick native browser WebSocket when running inside a browser DOM environment
-    // (Node 22+ also exposes globalThis.WebSocket, so check `window` + `document` or absence of `process.versions.node`)
+    // 仅在浏览器 DOM 环境下选用原生浏览器 WebSocket
+    // （Node 22+ 同样暴露了 globalThis.WebSocket，因此通过检测是否存在 `process.versions.node` 区分）
     const isNode =
         typeof process !== 'undefined' &&
         typeof process.versions === 'object' &&
@@ -80,7 +80,7 @@ function loadNodeWs(): typeof import('ws') {
     if (typeof require !== 'function') {
         throw new Error('Node "ws" module is unavailable in this environment');
     }
-    // Computed specifier prevents browser bundlers (esbuild / Cocos) from trying to bundle Node's "ws"
+    // 动态拼接模块名，避免浏览器打包器（esbuild / Cocos）尝试打包 Node 的 "ws" 模块
     const wsModuleId = ['w', 's'].join('');
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     return require(wsModuleId) as typeof import('ws');
@@ -130,7 +130,7 @@ function sendWithBackpressure(
         return;
     }
 
-    // UnreliableSequenced: coalesce to latest frame when socket is congested
+    // UnreliableSequenced：当 Socket 发送缓冲区拥塞时，仅保留并覆盖为最新一帧
     if (managed.ws.bufferedAmount > highWaterMarkBytes) {
         if (managed.pendingUnreliable !== null) {
             managed.coalescedCount++;
@@ -148,7 +148,7 @@ function sendWithBackpressure(
         return;
     }
 
-    // Socket is clear; discard any older pending unreliable frame and send latest immediately
+    // Socket 畅通：丢弃积压的旧不可靠帧，直接发送当前最新帧
     managed.pendingUnreliable = null;
     clearDrainTimer(managed);
     managed.ws.send(data);
@@ -268,7 +268,7 @@ export class WebSocketTransportServer implements ITransportServer {
             try {
                 managed.ws.close(1000, 'SERVER_STOPPED');
             } catch {
-                // ignore close errors during shutdown
+                // 停服阶段忽略关闭连接异常
             }
         }
         if (this.wss) {
@@ -300,7 +300,7 @@ export class WebSocketTransportServer implements ITransportServer {
         try {
             managed.ws.close(1000, reason.slice(0, 120));
         } catch {
-            // ignore
+            // 忽略关闭异常
         }
         this.onDisconnect(connId, reason);
     }
@@ -315,7 +315,7 @@ export class WebSocketTransportServer implements ITransportServer {
         return this.clients.get(connId)?.coalescedCount ?? 0;
     }
 
-    /** @internal Test helper to attach a mock socket for deterministic backpressure tests. */
+    /** @internal 测试辅助方法：挂载模拟 Socket 以进行确定性背压测试 */
     public attachRawSocketForTest(connId: number, ws: any): void {
         this.registerSocket(connId, ws);
     }
@@ -344,7 +344,7 @@ export class WebSocketTransportServer implements ITransportServer {
         });
 
         ws.on('error', () => {
-            // Close event will handle cleanup
+            // 清理逻辑由 close 事件统一处理
         });
 
         this.onConnect(connId);
@@ -517,7 +517,7 @@ export class WebSocketTransportClient implements ITransportClient {
         try {
             managed.ws.close(1000, 'CLIENT_DISCONNECTED');
         } catch {
-            // ignore
+            // 忽略关闭异常
         }
         this.onDisconnected('CLIENT_DISCONNECTED');
     }

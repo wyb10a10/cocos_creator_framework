@@ -1,6 +1,6 @@
 /**
- * Transport layer abstractions and weak-network simulation configuration (Spec §6.5).
- * Zero engine ('cc') dependencies.
+ * 传输层抽象接口与弱网模拟配置（Spec §6.5）。
+ * 不依赖引擎（cc）。
  */
 
 import { SendReliability } from '../core/Types';

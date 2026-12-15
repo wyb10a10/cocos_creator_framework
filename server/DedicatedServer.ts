@@ -1,13 +1,13 @@
 /**
- * Multi-Room Authoritative Node.js Dedicated Server for Archero Co-op (Spec §9).
+ * 面向弓箭传说多人合作的多房间权威 Node.js 专用服务器（Spec §9）。
  *
- * Hosts:
- * - `HeadlessEngineHost` running fixed-rate authoritative 30Hz ticks
- * - Single shared HTTP + WebSocket port (default `8788`) serving:
- *   - `GET /health` JSON with CORS (`Access-Control-Allow-Origin: *`)
- *   - `ws://<host>:<port>/?room=<optional>` real WebSocket connections via `WebSocketTransportServer`
- * - `RoomManager` supporting explicit `?room=xxx` joins or auto-matchmaking (`maxPlayersPerRoom = 4`)
- *   with automatic `worldOriginOffset = [worldIndex * 5000, 0, 0]` spatial isolation per room.
+ * 托管内容：
+ * - 运行固定 30Hz 权威 tick 的 `HeadlessEngineHost`
+ * - 单一共享 HTTP + WebSocket 端口（默认 `8788`），提供：
+ *   - 支持 CORS（`Access-Control-Allow-Origin: *`）的 `GET /health` JSON 接口
+ *   - 基于 `WebSocketTransportServer` 的真实 WebSocket 连接（`ws://<host>:<port>/?room=<optional>`）
+ * - 支持显式 `?room=xxx` 加入或自动匹配（`maxPlayersPerRoom = 4`）的 `RoomManager`，
+ *   并按房间自动设置 `worldOriginOffset = [worldIndex * 5000, 0, 0]` 实现空间隔离。
  */
 
 import http from 'node:http';
@@ -140,10 +140,10 @@ export class DedicatedServer {
             };
         }
 
-        // 1. Bootstrap Headless Cocos Host (dom-shim, fs-asset-loader, Empty GFX, CPU skeletal, Director bypass)
+        // 1. 启动无头 Cocos 宿主（dom-shim、fs-asset-loader、Empty GFX、CPU 骨骼、跳过渲染提交）
         await this.headlessHost.bootstrap();
 
-        // 2. Create shared HTTP server (/health with CORS + WS upgrade on exact same port)
+        // 2. 创建共享 HTTP 服务（同端口提供带 CORS 的 /health 接口与 WebSocket 升级）
         const httpServer = http.createServer((req, res) => {
             this.handleHttpRequest(req, res);
         });
@@ -163,13 +163,13 @@ export class DedicatedServer {
             });
         });
 
-        // 3. Attach WebSocketTransportServer to the listening HTTP server
+        // 3. 将 WebSocketTransportServer 挂载到已监听的 HTTP 服务器
         await this.wsTransport.start({ server: httpServer });
 
         this._startedAtMs = Date.now();
         this._running = true;
 
-        // 4. Start high-precision 30Hz headless server tick loop
+        // 4. 启动高精度 30Hz 无头服务端主循环
         this.headlessHost.startLoop((dtSec: number) => {
             this.stepAllRooms(dtSec);
         });
@@ -203,14 +203,14 @@ export class DedicatedServer {
         this._boundPort = 0;
     }
 
-    /** Manually steps all rooms once (useful for deterministic testing). */
+    /** 手动推进全部房间一帧（便于确定性测试）。 */
     public stepAllRooms(dtSec: number): void {
         for (const room of this.rooms.values()) {
             room.stepTick(dtSec);
         }
     }
 
-    // ── HTTP /health & CORS handler ──────────────────────────────────────────
+    // ── HTTP /health 与 CORS 处理 ────────────────────────────────────────────
 
     private handleHttpRequest(req: http.IncomingMessage, res: http.ServerResponse): void {
         const corsHeaders: Record<string, string> = {
@@ -245,7 +245,7 @@ export class DedicatedServer {
         res.end(JSON.stringify({ ok: false, error: 'Not Found' }));
     }
 
-    // ── RoomManager & WebSocket Routing ──────────────────────────────────────
+    // ── 房间管理与 WebSocket 路由 ────────────────────────────────────────────
 
     private bindTransportRouter(): void {
         this.wsTransport.onConnect = (connId: number) => {
@@ -295,7 +295,7 @@ export class DedicatedServer {
             return this.createRoom(requestedRoomId);
         }
 
-        // Auto-matchmake into the first active room with available player slots
+        // 自动匹配进入首个仍有空位的活跃房间
         for (const room of this.rooms.values()) {
             if (!room.isFull) {
                 return room;
@@ -326,7 +326,7 @@ export class DedicatedServer {
             transport: adapter,
         });
 
-        // Attach room root to headless director scene if present
+        // 若无头 director 场景存在，则将房间根节点挂载到该场景
         const scene = this.headlessHost.cc?.director?.getScene?.();
         if (scene && typeof scene.addChild === 'function') {
             scene.addChild(room.rootNode);

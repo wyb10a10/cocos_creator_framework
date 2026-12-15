@@ -1,10 +1,10 @@
 /**
- * Zero-`cc` deterministic projectile simulator with:
- * - Fixed 60Hz collision quantum (`FIXED_PROJ_DT = 1 / 60`)
- * - Exact lag catch-up stepping via fixed sub-steps (NEVER scaling dt!)
- * - Muzzle visual offset smoothing via `Math.exp(-18 * renderDt)`
- * - Multi-wall reflection, piercing, optional mild fixed-curvature homing
- * - Archero fan/parallel/bounce volley generator (`buildArcheroFanVolley`)
+ * 无 `cc` 依赖的确定性投射物模拟器，特性包括：
+ * - 固定 60Hz 碰撞步长（`FIXED_PROJ_DT = 1 / 60`）
+ * - 通过固定子步长精确追帧（严禁直接放大 dt）
+ * - 基于 `Math.exp(-18 * renderDt)` 的枪口视觉偏移平滑衰减
+ * - 支持多墙面反弹、穿透以及可选的定曲率轻微追踪
+ * - 弓箭传说风格扇形/平行/反弹齐射生成器（`buildArcheroFanVolley`）
  */
 
 import { ArenaMapLike, traceSegmentWithBounce } from './ArenaCollision';
@@ -138,14 +138,14 @@ function rotateDir(x: number, z: number, angleDeg: number): { x: number; z: numb
 }
 
 /**
- * Generates Archero-style multi-arrow patterns:
- * - `frontArrows`: 1 (center) or 2 (parallel side-by-side arrows)
- * - `diagonalPairs`: 0, 1 (±angle), or 2 (±angle, ±2*angle)
- * - `maxBounces`: 0, 1, or 2 wall bounces
+ * 生成弓箭传说风格的多箭弹幕配置：
+ * - `frontArrows`：1（居中单箭）或 2（并排平行双箭）
+ * - `diagonalPairs`：0、1（±angle）或 2（±angle、±2*angle）
+ * - `maxBounces`：0、1 或 2 次墙体反弹
  */
 export function buildArcheroFanVolley(options: ArcheroVolleyOptions): ProjectileSpawnDesc[] {
     const baseDir = normalizeDir(options.aimDirX, options.aimDirZ);
-    // Right-hand lateral perpendicular vector (+X when aiming +Z)
+    // 右手侧向垂直向量（朝 +Z 瞄准时指向 +X）
     const perpX = baseDir.z;
     const perpZ = -baseDir.x;
 
@@ -223,7 +223,7 @@ export function buildArcheroFanVolley(options: ArcheroVolleyOptions): Projectile
 }
 
 /**
- * Exact swept segment vs circle intersection returning earliest t in [0, 1] or null.
+ * 线段与圆形的精确扫掠相交检测，返回 [0, 1] 内最早交点参数 t，无交点返回 null。
  */
 export function intersectSegmentCircle(
     x0: number,
@@ -239,7 +239,7 @@ export function intersectSegmentCircle(
     const fx = x0 - cx;
     const fz = z0 - cz;
 
-    // Already overlapping at segment start
+    // 线段起点已发生重叠
     const c = fx * fx + fz * fz - rSq;
     if (c <= 0) {
         return 0;
@@ -313,9 +313,9 @@ export class ProjectileWorldSimulator {
     }
 
     /**
-     * Spawns a projectile. When `syncedServerTimeMs` is provided, executes exact fixed
-     * `FIXED_PROJ_DT` sub-steps to catch up lag (`clamp(lag, 0, 250ms)`) without scaling dt,
-     * and initializes `visualOffsetX/Z` from muzzle origin to caught-up logical position.
+     * 生成一颗投射物。若传入 `syncedServerTimeMs`，则按固定步长 `FIXED_PROJ_DT`
+     * 精确追帧补偿网络延迟（`clamp(lag, 0, 250ms)`，不放大 dt），
+     * 并根据枪口起点与追帧后逻辑位置的差值初始化 `visualOffsetX/Z`。
      */
     public spawn(
         desc: ProjectileSpawnDesc,
@@ -370,7 +370,7 @@ export class ProjectileWorldSimulator {
                 }
             }
 
-            // Initialize muzzle visual offset so visual arrow emerges smoothly from muzzle
+            // 初始化枪口视觉偏移，使视觉箭矢从枪口平滑过渡到逻辑轨迹
             proj.visualOffsetX = originX - proj.posX;
             proj.visualOffsetZ = originZ - proj.posZ;
         }
@@ -383,7 +383,7 @@ export class ProjectileWorldSimulator {
     }
 
     /**
-     * Advances all active projectiles by exactly one fixed `FIXED_PROJ_DT` quantum.
+     * 将所有存活投射物精确推进一个固定步长 `FIXED_PROJ_DT`。
      */
     public stepFixed(
         targets?: ReadonlyArray<TargetBody>,
@@ -415,7 +415,7 @@ export class ProjectileWorldSimulator {
     }
 
     /**
-     * Exponentially decays muzzle visual offsets at `Math.exp(-18 * renderDt)`.
+     * 按 `Math.exp(-18 * renderDt)` 指数衰减枪口视觉偏移。
      */
     public updateVisualOffsets(renderDtSec: number): void {
         const dt = Math.max(0, finite(renderDtSec));
@@ -430,8 +430,7 @@ export class ProjectileWorldSimulator {
     }
 
     /**
-     * Convenience frame-update helper that runs fixed `FIXED_PROJ_DT` steps
-     * from an accumulator and decays visual muzzle offsets.
+     * 便捷的帧更新辅助方法：基于累加器执行固定 `FIXED_PROJ_DT` 步进，并衰减枪口视觉偏移。
      */
     public advance(
         dtSec: number,

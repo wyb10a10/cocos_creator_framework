@@ -1,7 +1,7 @@
 /**
- * Deterministic in-process virtual-clock transport hub for PIE dual-world debugging
- * and automated weak-network testing (Spec §6.5).
- * Zero engine ('cc') dependencies.
+ * 确定性进程内虚拟时钟传输中枢，用于 PIE 双世界调试
+ * 以及自动化弱网测试（Spec §6.5）。
+ * 不依赖引擎（cc）。
  */
 
 import { SendReliability } from '../core/Types';
@@ -186,7 +186,7 @@ export class LoopbackHub {
         if (!link || !link.connected) return;
         link.connected = false;
         this.links.delete(connId);
-        // Drop any queued packets for this disconnected link
+        // 丢弃该已断开连接队列中的所有待投递数据包
         this.queue = this.queue.filter((p) => p.connId !== connId);
         link.client._markDisconnected(reason);
         this.server.onDisconnect(connId, reason);
@@ -220,8 +220,8 @@ export class LoopbackHub {
         }
         const targetMs = this.nowMs + deltaMs;
 
-        // Discrete-event simulation: advance virtual clock to each packet's exact deliverAtMs
-        // so round-trip responses scheduled within the window also deliver accurately.
+        // 离散事件模拟：将虚拟时钟精确推进到每个数据包的 deliverAtMs，
+        // 从而使时间窗口内触发的往返响应包也能按准确时间投递。
         let safetyIterations = 0;
         while (safetyIterations < 10000) {
             safetyIterations++;
@@ -249,7 +249,7 @@ export class LoopbackHub {
             if (pkt.reliability === SendReliability.UnreliableSequenced) {
                 if (pkt.direction === 's2c') {
                     if (pkt.unreliableSeq <= link.s2cLastDeliveredUnreliableSeq) {
-                        continue; // Filter out-of-order stale unreliable packet
+                        continue; // 过滤乱序到达的过时不可靠包
                     }
                     link.s2cLastDeliveredUnreliableSeq = pkt.unreliableSeq;
                 } else {
@@ -286,7 +286,7 @@ export class LoopbackHub {
                 direction === 's2c' ? link.s2cNextUnreliableSeq++ : link.c2sNextUnreliableSeq++;
 
             if (packetLossRate > 0 && this.rng() < packetLossRate) {
-                return; // Deterministically dropped
+                return; // 按确定性随机数丢包
             }
 
             const jitter = jitterMs > 0 ? (this.rng() * 2 - 1) * jitterMs : 0;
@@ -304,12 +304,12 @@ export class LoopbackHub {
             return;
         }
 
-        // ReliableOrdered: never dropped, strictly preserves FIFO order
+        // ReliableOrdered：永不丢包，严格保持 FIFO 顺序
         let delay = latencyMs;
         if (jitterMs > 0) {
             delay += (this.rng() * 2 - 1) * jitterMs;
         }
-        // Simulate retransmit head-of-line delay when packetLossRate > 0
+        // 当 packetLossRate > 0 时，模拟可靠传输重传带来的队头阻塞延迟
         if (packetLossRate > 0 && this.rng() < packetLossRate) {
             delay += Math.max(20, latencyMs * 2);
         }
